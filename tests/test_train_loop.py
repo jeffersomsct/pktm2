@@ -105,9 +105,11 @@ with tempfile.TemporaryDirectory(prefix="treino_\u00e7_") as tmp:
     models = Path(tmp) / "models"
     for name in ("training_results.png", "training_progress_episode_500.png"):
         assert (models / name).read_bytes()[:8] == b"\x89PNG\r\n\x1a\n", name
-    data = np.load(models / "training_data_episode_500.npz", allow_pickle=False)
-    assert set(data.files) == {"loss", "reward", "avg_reward", "epsilon"}
-    assert all(len(data[key]) == 501 for key in data.files)          # episodios 0..500: o 500 ja foi registrado
+    # O np.load devolve um NpzFile com o zip aberto: sem fechar, o Windows mantem o
+    # .npz travado e a limpeza da pasta temporaria falha.
+    with np.load(models / "training_data_episode_500.npz", allow_pickle=False) as data:
+        assert set(data.files) == {"loss", "reward", "avg_reward", "epsilon"}
+        assert all(len(data[key]) == 501 for key in data.files)      # episodios 0..500: o 500 ja foi registrado
 
 # ---- Metrics: media movel dos ultimos 100 e NaN quando nao houve aprendizado ----
 m = Metrics()

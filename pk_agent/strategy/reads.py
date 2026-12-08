@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -175,10 +176,20 @@ class OpponentStore:
         with self._conn() as conn:
             conn.execute(self.SCHEMA)
 
+    @contextmanager
     def _conn(self):
+        """
+        Conexao com o banco, fechada no fim do bloco. O `with conn:` do sqlite3 cuida
+        so da transacao (commit ou rollback): sem o close explicito a conexao continua
+        viva, e no Windows o arquivo fica aberto e trava a limpeza da pasta temporaria.
+        """
         conn = sqlite3.connect(self.path)
         conn.row_factory = sqlite3.Row
-        return conn
+        try:
+            with conn:              # commit (ou rollback se der erro)
+                yield conn
+        finally:
+            conn.close()
 
     def load(self, name: str) -> Optional[OpponentProfile]:
         with self._conn() as conn:
