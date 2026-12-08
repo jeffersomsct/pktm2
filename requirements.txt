@@ -1,0 +1,8 @@
+pywin32; sys_platform == "win32"
+pillow
+numpy
+opencv-python # py 3.7-3.14
+matplotlib
+requests
+gymnasium # py 3.10-3.14
+colorama
