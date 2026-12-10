@@ -53,6 +53,12 @@ class RoomConfig:
     # Titulo da janela da imagem de exemplo (de onde saem as blinds). Ao trocar a imagem, troque o titulo.
     sample_title: Optional[str] = None
 
+    # ---- Deteccao visual de "vez do heroi": pixels na borda das barras de acao (call/fold/raise).
+    # Quando QUALQUER um dos pontos casa com a cor calibrada, o hero tem acao disponivel.
+    # O recognizer popula HeroInfo.is_turn com este sinal (sobrepondo a heuristica de ordem).
+    # Opcional: se None, o motor deriva is_turn da ordem de acao (heuristica menos confiavel).
+    hero_turn: Optional[Pixels] = None
+
 
 def get_swc_poker_config_v3() -> RoomConfig:
     templates = ROOT / "imgs" / "models" / "swc" / "v3"
@@ -119,6 +125,15 @@ def get_swc_poker_config_v3() -> RoomConfig:
             points={0: (380, 392), 1: (518, 416), 2: (672, 366), 3: (667, 221), 4: (615, 181),
                     5: (210, 181), 6: (156, 221), 7: (137, 367), 8: (307, 367)},
             color_rgb=(0, 0, 0),
+            tolerance=30,
+        ),
+
+        # ---- Vez do heroi: 3 pixels na borda inferior (y=590) das barras de acao. Calibrado
+        # pelo usuario: se QUALQUER dos 3 tiver RGB (75, 75, 75), e a vez do heroi agir.
+        # Ordem: 0 = call/allin, 1 = fold, 2 = raise.
+        hero_turn=Pixels(
+            points={0: (551, 590), 1: (412, 590), 2: (691, 590)},
+            color_rgb=(75, 75, 75),
             tolerance=30,
         ),
     )

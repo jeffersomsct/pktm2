@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import List, Optional
 
-from core.models import ActionType, Card, Street
+from core.models import Action, ActionType, Card, Street
 
 
 @dataclass
@@ -57,6 +57,17 @@ class TableView:
     seats: int = 9
     players_remaining: Optional[int] = None      # quantos restam no torneio (eixo de fase)
     prize_payouts: Optional[List[float]] = None  # premios por posicao, 1o lugar primeiro
+    # Sequencia de acoes da street corrente (BET/RAISE/CALL/FOLD/ALL_IN/POST_*). Vazia quando
+    # ainda nao houve acao nesta street OU quando o caller nao alimentou o build_table_view com
+    # o HandActionSummary da mao. Ver core/street_actions.py e pk_agent/strategy/state.py.
+    actions_this_street: List[Action] = field(default_factory=list)
+    # O ultimo a apostar/aumentar (ou all-in) na street corrente. None se ninguem apostou.
+    last_aggressor: Optional[Action] = None
+    # Maior aposta corrente nesta street: o que o heroi precisaria igualar. 0.0 se ninguem.
+    current_bet_to_match: float = 0.0
+    # Confianca da sequencia deduzida: cai quando capturas longe uma da outra escondem acoes
+    # intermediarias (mais de um jogador mudou de estado na mesma captura). 1.0 = completa.
+    street_actions_confidence: float = 1.0
     missing: List[str] = field(default_factory=list)
 
     # ---- Derivados ----
@@ -100,6 +111,17 @@ class TableView:
     def pot_before_action(self) -> float:
         """Pot ja com a aposta do heroi: base das pot odds."""
         return self.pot + self.hero.bet
+
+    @property
+    def has_aggressor(self) -> bool:
+        """True se alguem apostou ou aumentou nesta street (o heroi esta reagindo, nao abrindo)."""
+        return self.last_aggressor is not None
+
+    @property
+    def n_raises_this_street(self) -> int:
+        """Quantos raises (incluindo open-raises pre-flop) ja ocorreram na street corrente."""
+        return sum(1 for a in self.actions_this_street
+                   if a.type in (ActionType.RAISE, ActionType.ALL_IN))
 
 
 @dataclass

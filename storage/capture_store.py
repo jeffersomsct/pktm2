@@ -27,6 +27,7 @@ import numpy as np
 
 from core.imageio import write_image
 from core.models import TableInfo
+from core.street_actions import HandActionSummary, build_hand_summary
 from paths import DATA_DIR
 
 SAVED, UNCHANGED, NO_HAND = "saved", "unchanged", "no_hand"
@@ -169,3 +170,11 @@ class CaptureStore:
         """Numero de maos distintas."""
         with self._db() as conn:
             return conn.execute("SELECT COUNT(DISTINCT hand_id) FROM captures").fetchone()[0]
+
+    def hand_actions(self, hand_id, seat_step: int = -1, n_seats: int = 9) -> HandActionSummary:
+        """
+        Monta o HandActionSummary de uma mao a partir das capturas gravadas: uma street por
+        transicao de board e uma acao por diferenca de aposta/atividade entre capturas
+        consecutivas (ver core/street_actions.py). Lista vazia de streets se a mao nao existir.
+        """
+        return build_hand_summary(self.captures(hand_id), seat_step=seat_step, n_seats=n_seats)

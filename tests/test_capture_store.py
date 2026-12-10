@@ -102,4 +102,47 @@ with tempfile.TemporaryDirectory(prefix="pktm_çãé_") as tmp:           # cami
     assert migrated.save(replace(flop, hand="111"), "titulo", image).status == UNCHANGED   # mesma leitura: nao duplica
     assert migrated.save(replace(flop, hand="111", pot=1.0), "titulo", image).seq == 2     # a proxima e a 2
 
-print("OK: uma mao com varias capturas (pre-flop ao river), sem duplicar leitura igual; caminho com acento; migracao.")
+    # --- historico de acoes da mao: a partir das capturas gravadas, o store monta o resumo ---
+    from core.models import Action as _A, ActionType as _AT
+    from core.street_actions import build_hand_summary
+
+    # As capturas do bloco acima sao artificiais (a 'turn' e a 'river' so trocam community_cards e
+    # pot, sem mexer em bets). Cada transicao de board abre uma street nova; duas capturas da
+    # mesma street (a 'river' repetida com pot diferente) somam na mesma street, sem abrir outra.
+    summary = store.hand_actions(HAND, seat_step=-1, n_seats=9)
+    assert summary.hand_id == HAND
+    assert [s.street.value for s in summary.streets] == ["Pre-Flop", "Flop", "Turn", "River"], \
+        [s.street.value for s in summary.streets]
+
+    # Mao inexistente: resumo vazio, sem quebrar.
+    empty = store.hand_actions("999999")
+    assert empty.streets == [] and empty.last_aggressor is None
+
+    # Uma mao NOVA com duas capturas de pre-flop: SB/BB posted, depois seat 3 da open-raise.
+    new_hand = "305699999"
+    before = replace(preflop, hand=new_hand)
+    saved_before = store.save(before, TITLES[TORNEIO], image)
+    assert saved_before.status == SAVED and saved_before.seq == 1
+
+    after_raise = replace(preflop, hand=new_hand, pot=600.0)
+    for p in after_raise.players:
+        if p.seat == 3:
+            p.current_bet = 120.0
+            break
+    saved_after = store.save(after_raise, TITLES[TORNEIO], image)
+    assert saved_after.status == SAVED and saved_after.seq == 2
+
+    summary = store.hand_actions(new_hand, seat_step=-1, n_seats=9)
+    assert [s.street.value for s in summary.streets] == ["Pre-Flop"]
+    # O pre-flop deve ter POST_ANTE (7 jogadores ativos x ante 8), POST_SB, POST_BB, e RAISE.
+    preflop_actions = summary.streets[0].actions
+    assert sum(1 for a in preflop_actions if a.type == _AT.POST_ANTE) == 7
+    assert any(a.type == _AT.POST_SB and a.seat == 6 and a.amount == 20.0 for a in preflop_actions), \
+        [(a.type.value, a.seat, a.amount) for a in preflop_actions]
+    assert any(a.type == _AT.POST_BB and a.seat == 5 and a.amount == 40.0 for a in preflop_actions)
+    open_raise = next((a for a in preflop_actions if a.type == _AT.RAISE and a.seat == 3), None)
+    assert open_raise is not None and open_raise.amount == 120.0, \
+        [(a.type.value, a.seat, a.amount) for a in preflop_actions]
+    assert summary.last_aggressor.seat == 3 and summary.current_bet_to_match == 120.0
+
+print("OK: uma mao com varias capturas (pre-flop ao river), sem duplicar leitura igual; caminho com acento; migracao; historico de acoes.")

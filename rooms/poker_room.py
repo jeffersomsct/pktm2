@@ -11,6 +11,8 @@ import numpy as np
 from core.models import (
     TableInfo, Player, Position, HeroInfo, Card,
 )
+from core.hero_info import build_hero_info
+from core.street_actions import HandActionSummary, StreetActionTracker
 from config.room_config import RoomConfig, load_room_config
 from poker_table_recognizer import TableAnalyzer
 
@@ -18,7 +20,9 @@ class PokerRoom:
     """
     Wrapper de TableAnalyzer + RoomConfig.
 
-    Nao mantem estado duplicado -- apenas repassa o ultimo TableInfo observado.
+    Mantem o StreetActionTracker interno para que cada chamada de update_table_state
+    popule automaticamente o HeroInfo (table.hero) com is_turn, available_actions,
+    call_amount, min_raise e max_raise derivados do historico da mao.
     """
 
     def __init__(self, room_name: str):
@@ -26,21 +30,72 @@ class PokerRoom:
         self.config = load_room_config(room_name)
         self.analyzer = TableAnalyzer(self.config)
         self._last_table_info: Optional[TableInfo] = None
+        # Tracker interno: recriado a cada mao nova (quando hand_id muda).
+        self._tracker: Optional[StreetActionTracker] = None
+        self._current_hand_id: str = ""
 
     def update_table_state(self, snapshot: Optional[np.ndarray] = None,
-                           title: Optional[str] = None) -> TableInfo:
+                           title: Optional[str] = None,
+                           to_act_override: Optional[bool] = None) -> TableInfo:
         """
         Atualiza o estado da mesa analisando um snapshot.
 
         Args:
             snapshot: imagem BGR. Se None, usa sample image da config.
             title: titulo da janela (as blinds saem dele: 'Level 40/80 ante 16').
+            to_act_override: True/False quando o caller tem deteccao visual do
+                'vez do heroi' (ex.: action bar apareceu no assento do heroi). Quando
+                None, o HeroInfo deriva is_turn da ordem de acao via hand_actions.
 
         Returns:
-            TableInfo com tudo extraido desta captura.
+            TableInfo com tudo extraido desta captura, incluindo o HeroInfo populado
+            (table.hero) se houver heroi na mesa.
         """
-        self._last_table_info = self.analyzer.analyze_table(snapshot, title=title)
+        table = self.analyzer.analyze_table(snapshot, title=title)
+        self._last_table_info = self._populate_hero_info(table, to_act_override=to_act_override)
         return self._last_table_info
+
+    def _populate_hero_info(self, table: TableInfo,
+                            to_act_override: Optional[bool] = None) -> TableInfo:
+        """
+        Popula table.hero via StreetActionTracker + build_hero_info. Recria o tracker
+        quando muda o hand_id (uma mao nova comeca do zero).
+        """
+        hand_id = (table.hand or "").strip()
+        if not hand_id or hand_id != self._current_hand_id:
+            # Mao nova (ou hand_id ilegivel): comeca um tracker do zero.
+            self._current_hand_id = hand_id
+            self._tracker = StreetActionTracker(
+                hand_id=hand_id, seat_step=self.config.seat_step,
+                n_seats=len(self.config.presence.rois) or 9,
+            )
+
+        # Alimenta o tracker com a captura atual
+        self._tracker.feed(table)
+        summary = self._tracker.summary
+
+        # Monta o HeroInfo a partir do estado + historico
+        hero_info = build_hero_info(
+            table, hand_actions=summary,
+            n_seats=len(self.config.presence.rois) or 9,
+            seat_step=self.config.seat_step,
+            to_act_override=to_act_override,
+        )
+        if hero_info is not None:
+            # Substitui o hero no TableInfo (preserva o resto)
+            from dataclasses import replace
+            return replace(table, hero=hero_info)
+        return table
+
+    def reset_hand(self) -> None:
+        """Recria o tracker interno — util quando a mao termina e uma nova comeca."""
+        self._tracker = None
+        self._current_hand_id = ""
+
+    @property
+    def hand_actions(self) -> Optional[HandActionSummary]:
+        """Resumo das acoes da mao corrente (HandActionSummary)."""
+        return self._tracker.summary if self._tracker is not None else None
 
     # ---- Acesso ao estado bruto ----
 

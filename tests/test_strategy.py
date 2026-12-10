@@ -9,6 +9,7 @@ Rodar da raiz do projeto:   python tests/test_strategy.py
 from _common import ROOT  # noqa: F401  (ajusta sys.path)
 
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 
 from core.models import ActionType, Card, Player, Street, TableInfo
@@ -400,5 +401,153 @@ cinco = evaluate([Card(rank="A", suit="S"), Card(rank="A", suit="S"),
                    Card(rank="A", suit="H"), Card(rank="A", suit="D"),
                    Card(rank="A", suit="C")])
 assert cinco[0] == QUADS, cinco
+
+
+# ============================================================
+# Sequencia de acoes da street: o motor consome o HandActionSummary
+# ============================================================
+
+# Cenario: pre-flop, hero (seat 0) enfrenta open-raise do seat 2 (de 0 para 100).
+from core.models import Action, Position
+from core.street_actions import StreetActionTracker
+
+pf_players = [
+    Player(name="hero", seat=0, stack=1000, current_bet=0, is_present=True, is_active=True,
+           pos_preflop=Position.BTN),
+    Player(name="A", seat=2, stack=1000, current_bet=100, is_present=True, is_active=True),
+    Player(name="B", seat=3, stack=1000, current_bet=0, is_present=True, is_active=True),
+    Player(name="D", seat=4, stack=1000, current_bet=20, is_present=True, is_active=True,
+           pos_preflop=Position.SB),
+    Player(name="E", seat=5, stack=1000, current_bet=40, is_present=True, is_active=True,
+           pos_preflop=Position.BB),
+]
+pf_before = TableInfo(hand="42", pot=60.0, small_pot=0.0, dealer_position=0,
+                     players=[replace(p, current_bet=0.0) if p.seat == 2 else p
+                              for p in pf_players])
+pf_after = TableInfo(hand="42", pot=160.0, small_pot=0.0, dealer_position=0, players=pf_players)
+
+tracker = StreetActionTracker(hand_id="42", seat_step=-1, n_seats=9)
+tracker.feed(pf_before)
+tracker.feed(pf_after)
+
+# Sem hand_actions: TableView tem actions_this_street vazia e o `missing` inclui
+# 'sequencia de acoes da street' (o motor sabe que esta decido as cegas sobre acao passada).
+view = build_table_view(pf_after, hero_cards=[Card(rank="A", suit="S"), Card(rank="K", suit="H")],
+                        to_act=True, call_amount=100.0,
+                        available_actions=[ActionType.FOLD, ActionType.CALL, ActionType.RAISE])
+assert view.actions_this_street == []
+assert "sequencia de acoes da street" in view.missing, view.missing
+assert view.last_aggressor is None and view.current_bet_to_match == 0.0
+
+# Com hand_actions: TableView tem a acao de raise do seat 2 como last_aggressor e o
+# current_bet_to_match = 100. O `missing` NAO inclui mais 'sequencia de acoes da street'.
+view = build_table_view(pf_after, hero_cards=[Card(rank="A", suit="S"), Card(rank="K", suit="H")],
+                        to_act=True, call_amount=100.0,
+                        available_actions=[ActionType.FOLD, ActionType.CALL, ActionType.RAISE],
+                        hand_actions=tracker.summary)
+assert view.last_aggressor is not None and view.last_aggressor.seat == 2
+assert view.last_aggressor.type == ActionType.RAISE
+assert view.current_bet_to_match == 100.0
+assert view.actions_this_street, view.actions_this_street
+# O POST_SB e o POST_BB tambem entram na lista de acoes da street corrente (preflop).
+assert any(a.type == ActionType.POST_SB for a in view.actions_this_street)
+assert any(a.type == ActionType.POST_BB for a in view.actions_this_street)
+assert "sequencia de acoes da street" not in view.missing, view.missing
+assert view.n_raises_this_street == 1
+assert view.has_aggressor
+
+# Se a mesa nao tem apostas adversarias (todo mundo checkou) e ha hand_actions, nao ha
+# agressor e o `missing` nao reclama (a street vazia e legitima aqui).
+check_players = [
+    Player(name="hero", seat=0, stack=1000, current_bet=0, is_present=True, is_active=True,
+           pos_preflop=Position.BTN),
+    Player(name="A", seat=2, stack=1000, current_bet=0, is_present=True, is_active=True,
+           pos_preflop=Position.BB),
+]
+check_table = TableInfo(hand="43", pot=60.0, small_pot=0.0, dealer_position=0,
+                       community_cards=[Card(rank="2", suit="S"), Card(rank="3", suit="H"),
+                                        Card(rank="4", suit="C")],
+                       players=check_players)
+tracker2 = StreetActionTracker(hand_id="43", seat_step=-1, n_seats=9)
+tracker2.feed(check_table)
+view = build_table_view(check_table, hero_cards=[Card(rank="A", suit="S"), Card(rank="K", suit="H")],
+                        to_act=True, call_amount=0.0,
+                        available_actions=[ActionType.CHECK, ActionType.BET],
+                        hand_actions=tracker2.summary)
+assert view.last_aggressor is None
+assert view.current_bet_to_match == 0.0
+assert "sequencia de acoes da street" not in view.missing, view.missing
+
+
+# ============================================================
+# HeroInfo respeitado pelo motor: CHECK vira opcao quando nao ha aposta
+# ============================================================
+
+# Cenario: pos-flop, sem aposta na mesa, equity muito baixa. Sem CHECK disponivel,
+# o motor escolhe BET (EV negativo, mas era a unica opcao antes). Com CHECK disponivel,
+# o motor escolhe CHECK (EV=0) — e isso resolve o bug do "BET com EV -3,7 BB".
+from core.models import Card as _C, Player as _P, TableInfo as _T
+from pk_agent.strategy.models import HeroView as _HV, PlayerView as _PV, TableView as _TV
+
+# Mesa heads-up no flop, hero em BB com 2 cartelhos (equity ~5% contra 1 oponente)
+flop_board = [_C(rank="9", suit="S"), _C(rank="7", suit="H"), _C(rank="A", suit="C")]
+flop_table = _TV(
+    street=Street.FLOP, pot=120.0, board=flop_board,
+    players=[
+        _PV(name="villain", seat=1, stack=1000, bet=0, position="SB", is_active=True),
+        _PV(name="hero", seat=0, stack=1000, bet=0, position="BB", is_active=True, is_hero=True),
+    ],
+    hero=_HV(hole_cards=[_C(rank="2", suit="D"), _C(rank="3", suit="D")],
+             stack=1000, bet=0, position="BB", seat=0, to_act=True,
+             call_amount=0.0, available_actions=[ActionType.CHECK, ActionType.BET]),
+    sb=20.0, bb=40.0, ante=0.0, dealer_seat=1, seats=9, missing=[],
+)
+decisao_flop = engine.decide(flop_table)
+# Com equity baixa, CHECK (EV=0) deve bater BET (EV negativo).
+assert decisao_flop.action in (ActionType.CHECK, ActionType.BET), decisao_flop.action
+# Se o motor escolheu CHECK, foi porque BET tinha EV < 0 — exatamente o bug que o user relatou.
+check_option = next((o for o in decisao_flop.options if o.action == ActionType.CHECK), None)
+bet_option = next((o for o in decisao_flop.options if o.action == ActionType.BET), None)
+assert check_option is not None, "motor deve considerar CHECK como opcao quando call == 0"
+assert bet_option is not None, "motor deve considerar BET como opcao mesmo quando call == 0"
+# Se o BET tem EV negativo, o motor deve escolher CHECK.
+if bet_option.ev_bb < 0:
+    assert decisao_flop.action == ActionType.CHECK, \
+        f"BET EV={bet_option.ev_bb} < 0 mas motor escolheu {decisao_flop.action}"
+
+# Sem available_actions (reconhecedor sem HeroInfo), o motor continua como antes
+# (backward-compat): CHECK nao e considerado, mas BET ainda e (mesmo com EV negativo).
+flop_no_info = _TV(
+    street=Street.FLOP, pot=120.0, board=flop_board,
+    players=[
+        _PV(name="villain", seat=1, stack=1000, bet=0, position="SB", is_active=True),
+        _PV(name="hero", seat=0, stack=1000, bet=0, position="BB", is_active=True, is_hero=True),
+    ],
+    hero=_HV(hole_cards=[_C(rank="2", suit="D"), _C(rank="3", suit="D")],
+             stack=1000, bet=0, position="BB", seat=0, to_act=True, call_amount=0.0,
+             available_actions=[]),     # vazio = sem HeroInfo
+    sb=20.0, bb=40.0, ante=0.0, dealer_seat=1, seats=9, missing=[],
+)
+decisao_no_info = engine.decide(flop_no_info)
+# Mesmo sem HeroInfo, agora CHECK e adicionado pelo motor (EV=0) e vence sobre BET negativo.
+assert any(o.action == ActionType.CHECK for o in decisao_no_info.options), \
+    "motor deve adicionar CHECK mesmo sem available_actions preenchido (EV=0 e sempre valido)"
+
+# Hero facing all-in com stack insuficiente: disponivel so FOLD e ALL_IN
+allin_view = _TV(
+    street=Street.PREFLOP, pot=140.0, board=[],
+    players=[
+        _PV(name="villain", seat=1, stack=2000, bet=100, position="UTG", is_active=True),
+        _PV(name="hero", seat=0, stack=30, bet=0, position="BB", is_active=True, is_hero=True),
+    ],
+    hero=_HV(hole_cards=[_C(rank="A", suit="S"), _C(rank="K", suit="H")],
+             stack=30, bet=0, position="BB", seat=0, to_act=True, call_amount=100.0,
+             available_actions=[ActionType.FOLD, ActionType.ALL_IN]),
+    sb=20.0, bb=40.0, ante=0.0, dealer_seat=2, seats=9, missing=[],
+)
+decisao_allin = engine.decide(allin_view)
+# O motor deve respeitar: nao deve escolher CALL (nao disponivel, stack insuficiente).
+assert decisao_allin.action in (ActionType.FOLD, ActionType.ALL_IN), \
+    f"motor escolheu {decisao_allin.action} mas so FOLD/ALL_IN estavam disponiveis"
 
 print("OK: motor de decisao (ranges, icm, sizing, fases, leitura, pipeline e integracao).")

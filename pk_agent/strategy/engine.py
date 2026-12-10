@@ -29,7 +29,7 @@ from pk_agent.strategy.phases import PhaseAssessment, StackRegime, TournamentPha
 from pk_agent.strategy.ranges import Chart, hu_call_chart, hu_shove_chart, open_chart, push_fold_chart
 from pk_agent.strategy.reads import (
     Archetype, ExploitAdjustment, OpponentProfile, OpponentStore, exploit_adjustments,
-    read_live_signals,
+    read_live_signals, add_timing_signal,
 )
 
 
@@ -172,59 +172,82 @@ class DecisionEngine:
         big_blind = table.big_blind
         pot_bb = table.pot_before_action / big_blind
 
+        # CHECK e uma opcao legtima quando o hero pode check (call_amount == 0 e CHECK em
+        # available_actions) — tipicamente a "BB option" apos um SB limp. EV do CHECK = 0.
+        options: List[DecisionOption] = []
+        available = set(table.hero.available_actions)
+        if ActionType.CHECK in available:
+            options.append(DecisionOption(ActionType.CHECK, 0.0, 0.0,
+                                          "check: manter o pot pequeno e ver uma carta de graca"))
+
         if table.is_heads_up:
             if phase.regime in (StackRegime.PUSH_FOLD, StackRegime.SHORT):
                 chart = hu_shove_chart(int(phase.effective_depth_bb),
                                        with_ante=table.ante > 0)
                 if chart and chart.contains(hole):
-                    return self._decision(
-                        ActionType.ALL_IN, table.hero.stack,
-                        [self._option(ActionType.ALL_IN, table.hero.stack,
-                                      "heads-up push/fold: shove de Nash")],
-                        "heads-up curto: shove ou fold, conforme o Nash",
-                        percentile, table,
-                    )
-                return self._decision(
-                    ActionType.FOLD, 0.0,
-                    [self._option(ActionType.FOLD, 0.0, "fora do range de shove de Nash")],
-                    "heads-up curto: fora do range de shove", percentile, table,
-                )
+                    options.append(self._option(ActionType.ALL_IN, table.hero.stack,
+                                                "heads-up push/fold: shove de Nash"))
+                else:
+                    options.append(self._option(ActionType.FOLD, 0.0,
+                                                "fora do range de shove de Nash"))
+            else:
+                # Heads-up deep: abre com range normal (mesmo branch do nao-heads-up).
+                chart = open_chart(self.config.game_format, position, int(phase.effective_depth_bb))
+                if chart and chart.contains(hole):
+                    size_bb = sizing.open_size_bb(pot_bb, big_blind, multiway=False)
+                    amount = size_bb * big_blind
+                    amount = min(amount, table.hero.stack)
+                    options.append(self._option(ActionType.RAISE, amount,
+                                                f"abertura de {chart.name} ({chart.frequency:.1f}% das maes)"))
+                else:
+                    options.append(self._option(ActionType.FOLD, 0.0,
+                                                f"fora do range de abertura ({chart.name})"
+                                                if chart else "sem chart para esta posicao"))
 
-        if phase.regime == StackRegime.PUSH_FOLD:
+        elif phase.regime == StackRegime.PUSH_FOLD:
             chart = push_fold_chart(position, int(phase.effective_depth_bb),
                                     format=self.config.game_format)
             if chart and chart.contains(hole):
-                return self._decision(
-                    ActionType.ALL_IN, table.hero.stack,
-                    [self._option(ActionType.ALL_IN, table.hero.stack,
-                                  "regime push/fold: shove de Nash")],
-                    "stack curto: shove ou fold", percentile, table,
-                )
-            return self._decision(
-                ActionType.FOLD, 0.0,
-                [self._option(ActionType.FOLD, 0.0, "fora do range de shove")],
-                "stack curto: fora do range de shove", percentile, table,
-            )
+                options.append(self._option(ActionType.ALL_IN, table.hero.stack,
+                                            "regime push/fold: shove de Nash"))
+            else:
+                options.append(self._option(ActionType.FOLD, 0.0,
+                                            "fora do range de shove"))
 
-        chart = open_chart(self.config.game_format, position, int(phase.effective_depth_bb))
-        if chart and chart.contains(hole):
-            size_bb = sizing.open_size_bb(pot_bb, big_blind, multiway=not table.is_heads_up)
-            amount = size_bb * big_blind
-            amount = min(amount, table.hero.stack)
-            return self._decision(
-                ActionType.RAISE, amount,
-                [self._option(ActionType.RAISE, amount,
-                              f"abertura de {chart.name} ({chart.frequency:.1f}% das maes)")],
-                f"abrir {size_bb:.1f} BB", percentile, table,
-            )
+        else:
+            chart = open_chart(self.config.game_format, position, int(phase.effective_depth_bb))
+            if chart and chart.contains(hole):
+                size_bb = sizing.open_size_bb(pot_bb, big_blind, multiway=not table.is_heads_up)
+                amount = size_bb * big_blind
+                amount = min(amount, table.hero.stack)
+                options.append(self._option(ActionType.RAISE, amount,
+                                            f"abertura de {chart.name} ({chart.frequency:.1f}% das maes)"))
+            else:
+                options.append(self._option(ActionType.FOLD, 0.0,
+                                            f"fora do range de abertura ({chart.name})"
+                                            if chart else "sem chart para esta posicao"))
 
-        return self._decision(
-            ActionType.FOLD, 0.0,
-            [self._option(ActionType.FOLD, 0.0,
-                          f"fora do range de abertura ({chart.name})"
-                          if chart else "sem chart para esta posicao")],
-            "foldar: fora do range de abertura", percentile, table,
-        )
+        # Se nao ha opcao explicita e CHECK esta disponivel, o CHECK vira o piso (EV=0)
+        if not options and ActionType.CHECK in available:
+            options.append(DecisionOption(ActionType.CHECK, 0.0, 0.0,
+                                          "check: fallback quando nenhum range casa"))
+
+        # Filtra pelo available_actions (se populado)
+        filtered = self._filter_by_available(options, available)
+        if not filtered:
+            # Sem acoes validas: devolve CHECK se disponivel, senao FOLD
+            if ActionType.CHECK in available:
+                return self._decision(ActionType.CHECK, 0.0,
+                                      [DecisionOption(ActionType.CHECK, 0.0, 0.0, "check forçado")],
+                                      "check: nenhuma das opcoes calculadas estava disponivel",
+                                      percentile, table)
+            return self._decision(ActionType.FOLD, 0.0,
+                                  [self._option(ActionType.FOLD, 0.0, "sem acao disponivel")],
+                                  "sem acao disponivel", percentile, table)
+
+        best = max(filtered, key=lambda o: o.ev_bb)
+        return self._decision(best.action, best.amount, filtered,
+                              best.rationale, percentile, table)
 
     def _preflop_facing_bet(self, table: TableView, phase: PhaseAssessment,
                             percentile: float, position: str,
@@ -277,12 +300,19 @@ class DecisionEngine:
         options.append(DecisionOption(ActionType.FOLD, 0.0, 0.0,
                                       f"equity {equity:.0%} abaixo da exigencia {required:.0%}"))
 
-        best = max(options, key=lambda o: o.ev_bb)
+        # Filtra pelo available_actions (se populado)
+        available = set(table.hero.available_actions)
+        filtered = self._filter_by_available(options, available)
+        if not filtered:
+            return self._decision(ActionType.FOLD, 0.0, options,
+                                  "sem acao disponivel: fallback FOLD", percentile, table)
+
+        best = max(filtered, key=lambda o: o.ev_bb)
         rationale = best.rationale
         notes = "; ".join(a.note for a in adjustments)
         if notes:
             rationale += f" | leitura: {notes}"
-        return Decision(action=best.action, amount=best.amount, options=options,
+        return Decision(action=best.action, amount=best.amount, options=filtered,
                         rationale=rationale)
 
     # ---- Camada 3/4/5: pos-flop ----
@@ -310,8 +340,27 @@ class DecisionEngine:
 
         signals = read_live_signals(opponent, pot_before)
 
+        # Timing tell: se o motor tem acesso ao HandActionSummary (via table), usa o
+        # timing da ultima acao do adversario como sinal adicional. Sem historico, fica vazio.
+        if hasattr(table, 'actions_this_street') and table.actions_this_street and opponent is not None:
+            try:
+                from core.timing_tell import last_opponent_timing, interpret_timing
+                timing = last_opponent_timing(list(table.actions_this_street),
+                                                opponent_seat=opponent.seat)
+                if timing is not None:
+                    timing_note = interpret_timing(timing)
+                    add_timing_signal(signals, timing.speed, timing_note)
+            except Exception:
+                pass  # timing e um sinal fraco; se falhar, sem timing
+
         options: List[DecisionOption] = []
-        if call > 0:
+        # CHECK e uma opcao quando nao ha aposta para igualar (call == 0). EV do CHECK = 0:
+        # ganha nada agora, mas perde nada — e o piso contra o qual BET/RAISE tem que competir.
+        # Isso resolve o bug do "BET com EV −3,7 BB": o motor agora escolhe CHECK se BET e negativo.
+        if call <= 0:
+            options.append(DecisionOption(ActionType.CHECK, 0.0, 0.0,
+                                          "check: ver a proxima carta de graca"))
+        else:
             options.append(DecisionOption(ActionType.CALL, call,
                                           self._ev_call(table, equity, call),
                                           f"equity {equity:.0%} contra exigencia {required:.0%}"))
@@ -336,25 +385,63 @@ class DecisionEngine:
                                        tightness=min(0.95, tightness + 0.3),
                                        iterations=self.config.equity_iterations,
                                        seed=self.config.seed)
-        options.append(DecisionOption(ActionType.BET, bet_amount,
+        bet_type = ActionType.BET if call <= 0 else ActionType.RAISE
+        options.append(DecisionOption(bet_type, bet_amount,
                                       self._ev_bet(table, equity_tight, bet_amount),
                                       f"aposta de {fraction:.0%} do pot; "
                                       f"equity {equity:.0%}"
                                       + (f"; fold alto permite bluff" if bluff_edge else "")))
 
-        if table.hero.stack > 0 and equity >= 0.80:
+        if table.hero.stack > 0 and equity >= 0.80 and call <= 0:
             raise_amount = min(2.5 * big_blind, table.hero.stack)
             options.append(DecisionOption(ActionType.RAISE, raise_amount,
                                           self._ev_bet(table, equity_tight, raise_amount),
                                           f"raise com equity {equity:.0%}"))
 
-        best = max(options, key=lambda o: o.ev_bb)
+        # Filtra pelo available_actions (se populado). Quando a lista esta vazia
+        # (recognizer sem HeroInfo), o motor continua como antes — backward-compat.
+        available = set(table.hero.available_actions)
+        filtered = self._filter_by_available(options, available)
+        if not filtered:
+            # Sem acoes validas: fallback CHECK (se disponivel) ou FOLD
+            if ActionType.CHECK in available or call <= 0:
+                return Decision(action=ActionType.CHECK, amount=0.0, options=options,
+                                rationale="check forçado: nenhuma das opcoes calculadas estava disponivel")
+            return Decision(action=ActionType.FOLD, amount=0.0, options=options,
+                            rationale="fold forçado: nenhuma das opcoes calculadas estava disponivel")
+
+        best = max(filtered, key=lambda o: o.ev_bb)
         adjustments_note = "; ".join(a.note for a in adjustments)
         rationale = best.rationale + (f" | leitura: {adjustments_note}" if adjustments_note else "")
         if signals.note:
             rationale += f" | leitura viva: {signals.note}"
-        return Decision(action=best.action, amount=best.amount, options=options,
+        return Decision(action=best.action, amount=best.amount, options=filtered,
                         rationale=rationale)
+
+    def _filter_by_available(self, options: List[DecisionOption],
+                             available: set) -> List[DecisionOption]:
+        """
+        Filtra as opcoes calculadas pelo `available_actions` do HeroInfo. Quando
+        `available` esta vazio (reconhecedor sem HeroInfo), todas as opcoes passam —
+        backward-compat com o fluxo antigo. ALL_IN e tratado como substituto de CALL/RAISE
+        quando o hero so tem fichas para igualar.
+        """
+        if not available:
+            return list(options)
+        filtered = [o for o in options if o.action in available]
+        # Se ALL_IN esta disponivel mas CALL/RAISE nao (stack insuficiente), mapeia o
+        # CALL/RAISE para ALL_IN — o motor tem que apostar tudo o que tem.
+        if ActionType.ALL_IN in available and ActionType.CALL not in available:
+            for o in options:
+                if o.action == ActionType.CALL:
+                    filtered.append(DecisionOption(ActionType.ALL_IN, o.amount,
+                                                   o.ev_bb, o.rationale + " (all-in)"))
+        if ActionType.ALL_IN in available and ActionType.RAISE not in available:
+            for o in options:
+                if o.action == ActionType.RAISE:
+                    filtered.append(DecisionOption(ActionType.ALL_IN, o.amount,
+                                                   o.ev_bb, o.rationale + " (all-in)"))
+        return filtered
 
     # ---- Camada 4: ICM ----
 

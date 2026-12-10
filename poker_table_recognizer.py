@@ -23,7 +23,9 @@ from config.room_config import RoomConfig
 from config.templates import discover_templates
 
 from core.blinds import assign_blinds, parse_blinds
+from core.allin_detector import is_all_in
 from core.debug_image import create_debug_image
+from core.fold_detector import detect_player_state
 from core.imageio import read_image
 from core.models import Card, Player, TableInfo
 
@@ -265,19 +267,44 @@ class TableRecognizer:
     # ---- Jogadores ----
 
     def _detect_players(self, image: np.ndarray) -> List[Player]:
-        """Um Player por assento, com is_present pela cor (config.presence)."""
+        """
+        Um Player por assento, com is_present pela cor (config.presence) e
+        is_active pela deteccao visual de FOLD (core/fold_detector.py).
+
+        Deteccao de fold/sit_out:
+          - 'active'  : tem cartas (std alto na regiao das cartas) -> is_active=True
+          - 'folded'  : sem cartas, sem texto de sit out -> is_active=False
+          - 'sit_out' : sem cartas + texto "FAZENDO SIT OUT" -> is_present=False (ausente)
+
+        Para o heroi (assento 0), a deteccao NAO e aplicada — o motor sabe o estado
+        do heroi pelas proprias acoes (street_actions detecta FOLD pela mudanca de
+        is_active entre capturas).
+        """
         spec = self.config.presence
+        name_rois = self.config.name.rois
         players = []
         for seat, share in enumerate(self.color_share(image, spec)):
             present = share >= spec.min_fraction
+            is_active = present
+            # Deteccao visual de fold/sit_out (apenas para adversarios; o heroi e
+            # controlado pelo motor). O assento 0 e o heroi por convencao SwC.
+            if present and seat != 0:
+                state = detect_player_state(image, name_rois[seat], is_present=True)
+                if state in ('folded', 'sit_out'):
+                    # Sem cartas: folded ou sit_out. Por enquanto, ambos viram
+                    # is_active=False (is_present continua True). A distincao
+                    # entre folded (voltara na proxima mao) e sit_out (ausente
+                    # ate voltar manualmente) sera refinada quando a deteccao do
+                    # texto "FAZENDO SIT OUT" for mais confiavel.
+                    is_active = False
+                # 'active' e 'unknown' mantem o default (is_active = present)
             players.append(Player(
                 name='',
                 seat=seat,
                 stack=0.0,
                 current_bet=0.0,
                 is_present=present,
-                # is_active: o recognizer ainda nao le fold, entao usa presenca como proxy.
-                is_active=present,
+                is_active=is_active,
             ))
         return players
 
@@ -333,6 +360,10 @@ class TableRecognizer:
                 player.stack = self.read(image, config.stack, player.seat)
                 player.current_bet = self.read(image, config.bet, player.seat)
                 player.name = self.read(image, config.name, player.seat)
+                # All-in: stack ~= 0 + aposta > 0 = apostou tudo.
+                # (Regra do usuario: sem dinheiro e com aposta na mesa = all-in.)
+                player.is_all_in = is_all_in(player.stack, player.current_bet,
+                                              is_present=player.is_present)
 
         # Mesa
         pot = self.read(image, config.pot)
