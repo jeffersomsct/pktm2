@@ -331,6 +331,32 @@ class TableRecognizer:
                 cards.append(Card(rank=rank, suit=suit))
         return cards
 
+    # ---- Cartas do heroi ----
+
+    def _parse_hero_cards(self, image: np.ndarray, config) -> List[Card]:
+        """
+        Le as 2 cartas face-up do heroi (assento 0). Cada carta tem um ROI de rank e um
+        ROI de naipe, calibrados pelo usuario. Os templates sao os mesmos do board
+        (ranks e suits). Devolve no maximo 2 cartas; se um glifo falha, aquela carta
+        fica de fora (igual ao _parse_board).
+        """
+        cards: List[Card] = []
+        # Cada carta: (rank_spec, suit_spec)
+        for rank_spec, suit_spec in (
+            (config.hero_card1_rank, config.hero_card1_suit),
+            (config.hero_card2_rank, config.hero_card2_suit),
+        ):
+            if rank_spec is None or suit_spec is None:
+                continue
+            rank_glyphs = self.read_glyphs(image, rank_spec)
+            suit_glyphs = self.read_glyphs(image, suit_spec)
+            # read_glyphs devolve [(x_absoluto, char)]; pegamos o primeiro (so ha 1 ROI).
+            rank = rank_glyphs[0][1].upper() if rank_glyphs else ""
+            suit = suit_glyphs[0][1].upper() if suit_glyphs else ""
+            if rank in VALID_RANKS and suit in VALID_SUITS:
+                cards.append(Card(rank=rank, suit=suit))
+        return cards
+
     # ---- Pipeline principal ----
 
     def process_table(
@@ -371,6 +397,14 @@ class TableRecognizer:
         hand_id = self.read(image, config.hand)
         dealer_position = self.probe_pixels(image, config.dealer)
         community_cards = self._parse_board(self.read_glyphs(image, config.rank), self.read_glyphs(image, config.suit))
+
+        # Cartas do heroi (assento 0): le rank + naipe de cada carta, se a config tiver os ROIs.
+        # Os templates sao os mesmos do board (ranks e suits). So le se o hero estiver presente.
+        hero_player = next((p for p in players if p.seat == 0 and p.is_present), None)
+        if hero_player is not None:
+            hero_cards = self._parse_hero_cards(image, config)
+            if hero_cards:
+                hero_player.hole_cards = hero_cards
 
         # Posicoes (BTN/SB/BB) pela ordem de jogo a partir do dealer; valores das blinds pelo titulo.
         bb_positions = assign_blinds(players, dealer_position, len(config.presence.rois), config.seat_step)

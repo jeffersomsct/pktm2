@@ -29,7 +29,7 @@ from pk_agent.strategy.phases import PhaseAssessment, StackRegime, TournamentPha
 from pk_agent.strategy.ranges import Chart, hu_call_chart, hu_shove_chart, open_chart, push_fold_chart
 from pk_agent.strategy.reads import (
     Archetype, ExploitAdjustment, OpponentProfile, OpponentStore, exploit_adjustments,
-    read_live_signals, add_timing_signal,
+    read_live_signals,
 )
 
 
@@ -339,19 +339,6 @@ class DecisionEngine:
             required = self._apply_icm(table, phase, required, opponents)
 
         signals = read_live_signals(opponent, pot_before)
-
-        # Timing tell: se o motor tem acesso ao HandActionSummary (via table), usa o
-        # timing da ultima acao do adversario como sinal adicional. Sem historico, fica vazio.
-        if hasattr(table, 'actions_this_street') and table.actions_this_street and opponent is not None:
-            try:
-                from core.timing_tell import last_opponent_timing, interpret_timing
-                timing = last_opponent_timing(list(table.actions_this_street),
-                                                opponent_seat=opponent.seat)
-                if timing is not None:
-                    timing_note = interpret_timing(timing)
-                    add_timing_signal(signals, timing.speed, timing_note)
-            except Exception:
-                pass  # timing e um sinal fraco; se falhar, sem timing
 
         options: List[DecisionOption] = []
         # CHECK e uma opcao quando nao ha aposta para igualar (call == 0). EV do CHECK = 0:

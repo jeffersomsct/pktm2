@@ -55,9 +55,15 @@ class RoomConfig:
 
     # ---- Deteccao visual de "vez do heroi": pixels na borda das barras de acao (call/fold/raise).
     # Quando QUALQUER um dos pontos casa com a cor calibrada, o hero tem acao disponivel.
-    # O recognizer popula HeroInfo.is_turn com este sinal (sobrepondo a heuristica de ordem).
     # Opcional: se None, o motor deriva is_turn da ordem de acao (heuristica menos confiavel).
     hero_turn: Optional[Pixels] = None
+
+    # ---- Cartas do heroi (face-up no assento 0). 4 ROIs separados (rank e naipe de cada carta),
+    # mesmos templates do board (ranks e suits). O recognizer popula Player.hole_cards do seat 0.
+    hero_card1_rank: Optional[Glyphs] = None
+    hero_card1_suit: Optional[Glyphs] = None
+    hero_card2_rank: Optional[Glyphs] = None
+    hero_card2_suit: Optional[Glyphs] = None
 
 
 def get_swc_poker_config_v3() -> RoomConfig:
@@ -130,12 +136,20 @@ def get_swc_poker_config_v3() -> RoomConfig:
 
         # ---- Vez do heroi: 3 pixels na borda inferior (y=590) das barras de acao. Calibrado
         # pelo usuario: se QUALQUER dos 3 tiver RGB (75, 75, 75), e a vez do heroi agir.
-        # Ordem: 0 = call/allin, 1 = fold, 2 = raise.
         hero_turn=Pixels(
             points={0: (551, 590), 1: (412, 590), 2: (691, 590)},
             color_rgb=(75, 75, 75),
             tolerance=30,
         ),
+
+        # ---- Cartas do heroi (face-up no assento 0). Coordenadas calibradas pelo usuario:
+        #   card1 hero: 375,437,18,24 (rank); nipe1 hero: 375,463,18,22 (naipe)
+        #   card2 hero: 399,435,18,24 (rank); nipe2 hero: 399,461,18,22 (naipe)
+        # Os templates sao os mesmos do board (ranks e suits), em imgs/models/swc/v3/.
+        hero_card1_rank=Glyphs(((375, 437, 18, 24),), "ranks"),
+        hero_card1_suit=Glyphs(((375, 463, 18, 22),), "suits"),
+        hero_card2_rank=Glyphs(((399, 435, 18, 24),), "ranks"),
+        hero_card2_suit=Glyphs(((399, 461, 18, 22),), "suits"),
     )
 
 

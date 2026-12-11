@@ -277,14 +277,12 @@ class LiveSignals:
     note: str = ""
     polarized: bool = False
     merged: bool = False
-    timing_speed: str = ""        # 'fast', 'normal', 'slow' — vazio se sem timing tell
 
 
 def read_live_signals(opponent: Optional[PlayerView], pot_before: float) -> LiveSignals:
     """
     Quatro proxies bastam sem HUD: posicao, tamanho da aposta, tempo de acao e padrao de acao.
-    O tempo de acao e lido pelo timing_tell (core/timing_tell.py) a partir do historico
-    de acoes; aqui so usamos a aposta. O motor integra o timing quando disponivel.
+    O tempo de acao ainda nao e lido pelo recognizer; o que segue usa a aposta.
     """
     if opponent is None or pot_before <= 0:
         return LiveSignals()
@@ -296,21 +294,4 @@ def read_live_signals(opponent: Optional[PlayerView], pot_before: float) -> Live
     elif 0.0 < fraction <= 0.40:
         signals.merged = True
         signals.note = "aposta pequena: range merged ou value fino"
-    return signals
-
-
-def add_timing_signal(signals: LiveSignals, timing_speed: str,
-                       timing_note: str) -> LiveSignals:
-    """
-    Adiciona o sinal de timing (rapido/normal/lento) aos LiveSignals do adversario.
-
-    O motor chama esta funcao quando tem acesso ao HandActionSummary (com timestamps).
-    Sem timing, o sinal fica vazio e o motor usa apenas o tamanho da aposta.
-    """
-    signals.timing_speed = timing_speed
-    if timing_note:
-        if signals.note:
-            signals.note = f"{signals.note} | {timing_note}"
-        else:
-            signals.note = timing_note
     return signals

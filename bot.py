@@ -11,16 +11,6 @@ Modos:
 Uso:
     python bot.py              # modo TEST (imagem de exemplo da config)
     LIVE=True python bot.py    # modo LIVE (janela da SwC aberta)
-
-No modo LIVE, o bot:
-    1. detecta todas as mesas da SwC abertas
-    2. para cada mesa, captura a cada INTERVALO segundos
-    3. popula HeroInfo (is_turn, available_actions, call_amount, ...)
-    4. quando is_turn=True e ha cartas do heroi, chama o motor
-    5. imprime a acao recomendada, a confianca e o que faltou
-    6. continua ate Ctrl+C
-
-No modo TEST, faz UMA captura da imagem de exemplo e sai (para depuracao).
 """
 from __future__ import annotations
 
@@ -48,23 +38,14 @@ from paths import DATA_DIR
 # Configuracao
 # ============================================================
 
-# Nome da janela principal da SwC (lobby + mesas).
 PKR_ROOM_NAME = "SwC Poker - Logged in as jeffpk"
-
-# Modo: True = captura ao vivo (Windows). False = imagem de exemplo (qualquer OS).
 LIVE = False
-
-# Intervalo entre capturas no modo LIVE (segundos). 1-2s e o recomendado para timing tell.
 INTERVALO_S = 1.5
-
-# Salvar capturas no banco (data/pktm.db)? True = sim, False = so decidir sem gravar.
 SALVAR_CAPTURAS = True
 
-# Configuracao do motor: o mesmo de strategy_example.py
 ENGINE_CONFIG = EngineConfig(
     game_format="mtt",
     # players_remaining e prize_payouts ficam None (sem lobby, conforme o usuario pediu).
-    # Quando tiver o lobby, substituir aqui via parse_lobby() (ver core/lobby_reader.py).
 )
 
 
@@ -74,15 +55,7 @@ ENGINE_CONFIG = EngineConfig(
 
 def decidir_e_imprimir(room: PokerRoom, engine: DecisionEngine, table, titulo: str,
                        hero_cards_override=None) -> None:
-    """
-    Chama o motor com o estado atual da mesa e imprime a decisao recomendada.
-    So decide quando:
-      - is_turn=True (vez do heroi, detectada pelos pixels da action bar)
-      - ha cartas do heroi (lidas pelo reconhecedor OU fornecidas via override para teste)
-
-    `hero_cards_override`: lista de Card para forcar as cartas do heroi em modo TEST
-    (quando a imagem de exemplo nao tem as cartas calibradas pelo usuario).
-    """
+    """Chama o motor e imprime a decisao. So decide se is_turn=True e ha cartas do heroi."""
     hero = table.hero
     if hero is None:
         print(f"[{titulo}] Sem heroi na mesa (assento 0 vazio)")
@@ -96,7 +69,6 @@ def decidir_e_imprimir(room: PokerRoom, engine: DecisionEngine, table, titulo: s
           f"| hole={[(c.rank+c.suit) for c in hero.hole_cards]}")
 
     if not hero.is_turn:
-        # Nao e a vez do heroi: mostra o status e sai (nao desperdica decisao)
         return
 
     # Cartas do heroi: usa as lidas pelo reconhecedor, ou o override (modo TEST)
@@ -105,7 +77,7 @@ def decidir_e_imprimir(room: PokerRoom, engine: DecisionEngine, table, titulo: s
         print(f"[{titulo}] vez do heroi mas sem cartas lidas — aguardando captura das cartas")
         return
 
-    # Constroi o TableView para o motor (hand_actions vem do tracker interno do room)
+    # Constroi o TableView para o motor
     view = build_table_view(
         table,
         hero_cards=hero_cards,
@@ -117,26 +89,13 @@ def decidir_e_imprimir(room: PokerRoom, engine: DecisionEngine, table, titulo: s
     )
     decisao = engine.decide(view)
 
-    # ---- Imprime a decisao ----
-    print()
-    print("=" * 70)
-    print(f"MAO {table.hand} | {' '.join(str(c) for c in table.community_cards)} "
-          f"| pot {table.pot:.0f} | call {hero.call_amount:.0f}")
-    print("=" * 70)
-    print(f"  ACAO: {decisao.action.value}" + (f" {decisao.amount:.0f}" if decisao.amount else ""))
-    print(f"  confianca: {decisao.confidence:.2f} | fase: {decisao.phase} | depth: {decisao.depth_bb:.1f} BB")
-    print(f"  rationale: {decisao.rationale}")
-    if decisao.options:
-        print("  opcoes:")
-        for o in decisao.options:
-            print(f"    {o.action.value:<7} {o.amount:>7.0f}  EV {o.ev_bb:>7.2f} BB  ({o.rationale})")
-    if decisao.missing:
-        print(f"  faltou: {', '.join(decisao.missing)}")
-    print("=" * 70)
+    # ---- Imprime o audit trail completo ----
+    from core.decision_explainer import explain_decision
+    print(explain_decision(engine, view, decisao))
 
 
 def loop_ao_vivo(room: PokerRoom, engine: DecisionEngine,
-                  store: Optional[CaptureStore] = None) -> None:
+                store: Optional[CaptureStore] = None) -> None:
     """Loop de captura ao vivo (Windows)."""
     from core.window_handler import detect_windows
     print(f"Detectando mesas da SwC (janela: {PKR_ROOM_NAME!r})...")
@@ -151,12 +110,9 @@ def loop_ao_vivo(room: PokerRoom, engine: DecisionEngine,
             for table_info in tables:
                 title = table_info["title"]
                 image = table_info["image"]
-                # Atualiza o estado (popula HeroInfo + hand_actions automaticamente;
-                # is_turn vem da deteccao visual da action bar via config.hero_turn)
                 room.update_table_state(image, title=title)
                 if SALVAR_CAPTURAS and store is not None:
                     store.save(room.table_info, title, image)
-                # Decide se e a vez do heroi
                 decidir_e_imprimir(room, engine, room.table_info, title[:30])
             time.sleep(INTERVALO_S)
     except KeyboardInterrupt:
@@ -174,8 +130,6 @@ def loop_teste(room: PokerRoom, engine: DecisionEngine) -> None:
     print(f"Modo TEST: usando imagem de exemplo ({config.sample_image_path})")
     print(f"Titulo: {title}")
     room.update_table_state(image, title=title)
-    # Em modo TEST, a imagem de exemplo pode nao ter as cartas do heroi calibradas.
-    # Pergunta se o usuario quer fornecer cartas manuais para testar o motor.
     hero = room.table_info.hero
     if hero and hero.is_turn and not hero.hole_cards:
         print()
@@ -212,8 +166,8 @@ def _parse_cartas(texto: str):
             return None
         rank = p[0].upper()
         suit = p[1].upper()
-        if rank == '10' or rank == 'T':
-            rank = 'T'
+        if rank == 'T' or rank == '1':
+            rank = 'T' if rank == 'T' else 'T'  # trata 10 como T
         if rank not in "A23456789TJQK" or suit not in "SHDC":
             return None
         cartas.append(Card(rank=rank, suit=suit))

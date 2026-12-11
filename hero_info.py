@@ -50,29 +50,48 @@ def _bet_to_match(table: TableInfo, hand_actions: Optional[HandActionSummary],
     A maior aposta corrente nesta street (o que o hero precisaria igualar). Usa o
     HandActionSummary quando disponivel — ele ja computa o last_aggressor. Senao cai no
     maximo de current_bet entre os adversarios ativos (apenas o que o snapshot permite ver).
+
+    IMPORTANTE: o HandActionSummary pode estar desatualizado — o tracker so registra
+    apostas entre DUAS capturas. Se o hero esta em UMA captura so (primeira captura da
+    street, ou perdeu a captura anterior), o current_bet_to_match do historico e 0
+    mesmo que a mesa tenha apostas. Por isso, fazemos o "max(bet) dos adversarios ativos"
+    como fallback quando o historico diz 0 mas a mesa tem aposta.
     """
-    if hand_actions is not None and hand_actions.streets:
-        return hand_actions.current_bet_to_match
-    bets = [float(p.current_bet) for p in table.players
-            if p.is_active and float(p.current_bet) > 0
-            and not getattr(p, 'is_hero', False)]
-    return max(bets) if bets else 0.0
+    bets_on_table = [float(p.current_bet) for p in table.players
+                     if p.is_active and float(p.current_bet) > 0
+                     and not getattr(p, 'is_hero', False)]
+    max_bet_on_table = max(bets_on_table) if bets_on_table else 0.0
+
+    if hand_actions is None or not hand_actions.streets:
+        return max_bet_on_table
+
+    # Tem historico: usar o maximo entre o historico e o que a mesa mostra agora.
+    # O historico pode estar desatualizado (saiu 0), mas a mesa mostra a aposta real.
+    return max(hand_actions.current_bet_to_match, max_bet_on_table)
 
 
 def _last_raise_delta(hand_actions: Optional[HandActionSummary],
-                      street: Street, bb_amount: float) -> float:
+                      street: Street, bb_amount: float,
+                      bet_to_match: float = 0.0) -> float:
     """
     O tamanho do ultimo raise (diferenca sobre a aposta anterior) na street corrente.
-    Usado para calcular o min_raise do proximo raise. Sem historico, usa o big_blind.
+    Usado para calcular o min_raise do proximo raise.
+
+    Regra do poker: o minimo raise e sempre o tamanho do ultimo bet/raise. Se alguem
+    apostou 252, o minimo raise e para 504 (252 + 252). Se nao ha raises no historico
+    mas ha uma aposta na mesa (bet_to_match > 0), o delta = bet_to_match (a aposta
+    atual e o tamanho do "ultimo raise"). Se nao ha aposta nem raise, usa bb_amount.
     """
     if hand_actions is None or not hand_actions.streets:
-        return bb_amount
+        # Sem historico: se ha aposta na mesa, o delta = aposta atual; senao, bb.
+        return max(bet_to_match, bb_amount) if bet_to_match > 0 else bb_amount
     matching = [s for s in hand_actions.streets if s.street == street]
     sa = matching[-1] if matching else hand_actions.streets[-1]
     raises = [a for a in sa.actions
               if a.type in (ActionType.RAISE, ActionType.ALL_IN, ActionType.BET)]
     if not raises:
-        return bb_amount
+        # Sem raises no historico: se ha aposta na mesa, delta = aposta atual; senao, bb.
+        return max(bet_to_match, bb_amount) if bet_to_match > 0 else bb_amount
 
     last_amount = float(raises[-1].amount)
 
@@ -302,7 +321,8 @@ def build_hero_info(table: TableInfo,
 
     # min_raise: aposta final minima para um raise
     bb_amount = float(table.bb_amount) if table.bb_amount > 0 else 1.0
-    last_raise_delta = _last_raise_delta(hand_actions, street, bb_amount)
+    last_raise_delta = _last_raise_delta(hand_actions, street, bb_amount,
+                                          bet_to_match=bet_to_match)
     min_raise_total = bet_to_match + last_raise_delta            # aposta final minima
     min_raise_increment = max(min_raise_total - hero_bet, bb_amount)  # quanto o hero poe a mais
 

@@ -31,7 +31,6 @@ perfil do adversario (vpip, pfr, 3-bet, fold-to-cbet) numa etapa futura.
 """
 from __future__ import annotations
 
-import time
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -98,7 +97,7 @@ def _order_acted(seat_a: int, seat_b: int, dealer_seat: int, n_seats: int,
 
 def _actions_within_street(prev: TableInfo, curr: TableInfo, order_seed: int,
                            dealer_seat: int, n_seats: int, step: int,
-                           street: Street, captured_at: float = 0.0) -> List[Action]:
+                           street: Street) -> List[Action]:
     """
     Acoes que aconteceram entre `prev` e `curr`, supondo que as duas capturas sao da
     MESMA street. A ordem tenta respeitar a ordem de acao do poker: folders primeiro
@@ -107,16 +106,11 @@ def _actions_within_street(prev: TableInfo, curr: TableInfo, order_seed: int,
 
     Em capturas longe uma da outra (mais de um jogador mudou de estado), a ordem e
     aproximada: a confianca do HandActionSummary inteiro cai.
-
-    `captured_at` e o timestamp da captura `curr` (quando a mudanca foi observada).
-    As Actions criadas recebem esse timestamp — e o timing tell pode usar a diferenca
-    entre timestamps consecutivos para estimar quanto tempo o jogador levou.
     """
     prev_by = _by_seat(prev.players)
     curr_by = _by_seat(curr.players)
     actions: List[Action] = []
     order = order_seed
-    ts = captured_at if captured_at > 0 else time.time()
 
     folds: List[Action] = []
     bets_raises: List[Action] = []
@@ -134,7 +128,7 @@ def _actions_within_street(prev: TableInfo, curr: TableInfo, order_seed: int,
         if prev_p.is_active and not curr_p.is_active and not curr_p.is_all_in:
             folds.append(Action(
                 order=order, player_name=curr_p.name or "", seat=seat,
-                type=ActionType.FOLD, amount=0.0, street=street, timestamp=ts,
+                type=ActionType.FOLD, amount=0.0, street=street,
             ))
             order += 1
             continue
@@ -143,7 +137,7 @@ def _actions_within_street(prev: TableInfo, curr: TableInfo, order_seed: int,
         if not prev_p.is_all_in and curr_p.is_all_in:
             allins.append(Action(
                 order=order, player_name=curr_p.name or "", seat=seat,
-                type=ActionType.ALL_IN, amount=curr_p.current_bet, street=street, timestamp=ts,
+                type=ActionType.ALL_IN, amount=curr_p.current_bet, street=street,
             ))
             order += 1
             continue
@@ -170,17 +164,17 @@ def _actions_within_street(prev: TableInfo, curr: TableInfo, order_seed: int,
         if others_prev_max == 0.0 and prev_bet == 0.0:
             bets_raises.append(Action(
                 order=order, player_name=curr_p.name or "", seat=seat,
-                type=ActionType.BET, amount=curr_bet, street=street, timestamp=ts,
+                type=ActionType.BET, amount=curr_bet, street=street,
             ))
         elif abs(curr_bet - others_prev_max) < 1e-9:
             calls.append(Action(
                 order=order, player_name=curr_p.name or "", seat=seat,
-                type=ActionType.CALL, amount=curr_bet, street=street, timestamp=ts,
+                type=ActionType.CALL, amount=curr_bet, street=street,
             ))
         elif curr_bet > others_prev_max:
             bets_raises.append(Action(
                 order=order, player_name=curr_p.name or "", seat=seat,
-                type=ActionType.RAISE, amount=curr_bet, street=street, timestamp=ts,
+                type=ActionType.RAISE, amount=curr_bet, street=street,
             ))
         else:
             # curr_bet < others_prev_max mas > prev_bet: o adversario aumentou e o seat
@@ -188,7 +182,7 @@ def _actions_within_street(prev: TableInfo, curr: TableInfo, order_seed: int,
             # categorias limpas; marcamos como CALL com a aposta atual.
             calls.append(Action(
                 order=order, player_name=curr_p.name or "", seat=seat,
-                type=ActionType.CALL, amount=curr_bet, street=street, timestamp=ts,
+                type=ActionType.CALL, amount=curr_bet, street=street,
             ))
         order += 1
 
@@ -233,15 +227,12 @@ def _actions_within_street(prev: TableInfo, curr: TableInfo, order_seed: int,
 
 
 def _post_blinds_actions(table: TableInfo, dealer_seat: int, step: int,
-                         street: Street, captured_at: float = 0.0) -> List[Action]:
+                         street: Street) -> List[Action]:
     """
     No pre-flop inicial, o SB e o BB ja estao postados quando a primeira captura e feita.
     Devolve [POST_SB, POST_BB] (e POST_ANTE, se o ante for > 0) — um Action por jogador que
     apareceu com aposta desde o inicio da mao.
-
-    `captured_at` e o timestamp da captura (quando os blinds foram observados).
     """
-    ts = captured_at if captured_at > 0 else time.time()
     actions: List[Action] = []
     order = 1
     ante = float(table.ante or 0.0)
@@ -251,7 +242,7 @@ def _post_blinds_actions(table: TableInfo, dealer_seat: int, step: int,
             if p.is_present and p.is_active:
                 actions.append(Action(
                     order=order, player_name=p.name or "", seat=p.seat,
-                    type=ActionType.POST_ANTE, amount=ante, street=street, timestamp=ts,
+                    type=ActionType.POST_ANTE, amount=ante, street=street,
                 ))
                 order += 1
     # SB e BB: olhamos para os jogadores com pos_preflop preenchida; se o recognizer ainda
@@ -262,13 +253,13 @@ def _post_blinds_actions(table: TableInfo, dealer_seat: int, step: int,
     for p in sb_players:
         actions.append(Action(
             order=order, player_name=p.name or "", seat=p.seat,
-            type=ActionType.POST_SB, amount=p.current_bet, street=street, timestamp=ts,
+            type=ActionType.POST_SB, amount=p.current_bet, street=street,
         ))
         order += 1
     for p in bb_players:
         actions.append(Action(
             order=order, player_name=p.name or "", seat=p.seat,
-            type=ActionType.POST_BB, amount=p.current_bet, street=street, timestamp=ts,
+            type=ActionType.POST_BB, amount=p.current_bet, street=street,
         ))
         order += 1
     return actions
@@ -374,8 +365,7 @@ class StreetActionTracker:
             street = street_of_cards(len(table.community_cards))
             sa = StreetActions(street=street)
             sa.actions.extend(
-                _post_blinds_actions(table, table.dealer_position, self.seat_step,
-                                     street, captured_at=time.time())
+                _post_blinds_actions(table, table.dealer_position, self.seat_step, street)
             )
             self.summary.streets.append(sa)
             self._current_street = sa
@@ -402,7 +392,7 @@ class StreetActionTracker:
                     order_seed=len(sa.actions) + 1,
                     dealer_seat=table.dealer_position,
                     n_seats=self.n_seats, step=self.seat_step,
-                    street=sa.street, captured_at=time.time(),
+                    street=sa.street,
                 )
                 # Confianca: se mais de um jogador mudou de estado de aposta/atividade
                 # entre as duas capturas, a ordem parcial e incerta.

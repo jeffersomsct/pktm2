@@ -12,6 +12,7 @@ from core.models import (
     TableInfo, Player, Position, HeroInfo, Card,
 )
 from core.hero_info import build_hero_info
+from core.hero_turn_detector import is_hero_turn
 from core.street_actions import HandActionSummary, StreetActionTracker
 from config.room_config import RoomConfig, load_room_config
 from poker_table_recognizer import TableAnalyzer
@@ -52,6 +53,9 @@ class PokerRoom:
             (table.hero) se houver heroi na mesa.
         """
         table = self.analyzer.analyze_table(snapshot, title=title)
+        # Deteccao automatica de "vez do heroi" via pixels (se a config tiver hero_turn).
+        if to_act_override is None and self.config.hero_turn is not None and snapshot is not None:
+            to_act_override = is_hero_turn(snapshot, self.config.hero_turn)
         self._last_table_info = self._populate_hero_info(table, to_act_override=to_act_override)
         return self._last_table_info
 
