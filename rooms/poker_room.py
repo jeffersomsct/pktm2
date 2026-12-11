@@ -13,6 +13,7 @@ from core.models import (
 )
 from core.hero_info import build_hero_info
 from core.hero_turn_detector import is_hero_turn
+from core.stats_reader import read_tournament_stats
 from core.street_actions import HandActionSummary, StreetActionTracker
 from config.room_config import RoomConfig, load_room_config
 from poker_table_recognizer import TableAnalyzer
@@ -34,6 +35,10 @@ class PokerRoom:
         # Tracker interno: recriado a cada mao nova (quando hand_id muda).
         self._tracker: Optional[StreetActionTracker] = None
         self._current_hand_id: str = ""
+        # Stats do torneio lidos da barra de stats (biggest_stack, players_remaining).
+        # None quando o stats nao esta visivel (chat ou notes ativos).
+        self.biggest_stack: Optional[float] = None
+        self.players_remaining: Optional[int] = None
 
     def update_table_state(self, snapshot: Optional[np.ndarray] = None,
                            title: Optional[str] = None,
@@ -57,6 +62,20 @@ class PokerRoom:
         if to_act_override is None and self.config.hero_turn is not None and snapshot is not None:
             to_act_override = is_hero_turn(snapshot, self.config.hero_turn)
         self._last_table_info = self._populate_hero_info(table, to_act_override=to_act_override)
+
+        # Ler stats do torneio (biggest_stack, players_remaining) da barra de stats.
+        # Aparecem apos clicar em "Stats" na barra inferior da mesa. Se o stats nao
+        # estiver visivel (chat ou notes ativos), os valores ficam None.
+        if snapshot is not None:
+            try:
+                stats = read_tournament_stats(self.analyzer.table_recognizer, snapshot)
+                if stats['biggest_stack'] is not None:
+                    self.biggest_stack = stats['biggest_stack']
+                if stats['players_remaining'] is not None:
+                    self.players_remaining = stats['players_remaining']
+            except Exception:
+                pass  # stats e opcional; se falhar, mantem valores anteriores
+
         return self._last_table_info
 
     def _populate_hero_info(self, table: TableInfo,

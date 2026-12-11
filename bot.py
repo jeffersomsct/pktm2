@@ -77,7 +77,8 @@ def decidir_e_imprimir(room: PokerRoom, engine: DecisionEngine, table, titulo: s
         print(f"[{titulo}] vez do heroi mas sem cartas lidas — aguardando captura das cartas")
         return
 
-    # Constroi o TableView para o motor
+    # Constroi o TableView para o motor, passando players_remaining e prize_payouts
+    # se o PokerRoom leu da barra de stats.
     view = build_table_view(
         table,
         hero_cards=hero_cards,
@@ -86,6 +87,8 @@ def decidir_e_imprimir(room: PokerRoom, engine: DecisionEngine, table, titulo: s
         available_actions=hero.available_actions,
         hand_actions=room.hand_actions,
         seat_step=room.config.seat_step,
+        players_remaining=room.players_remaining,
+        prize_payouts=None,  # estrutura de premios ainda nao lida
     )
     decisao = engine.decide(view)
 

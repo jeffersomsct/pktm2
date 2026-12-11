@@ -68,6 +68,14 @@ def explain_decision(engine: DecisionEngine, table: TableView,
         lines.append(f"     - {p.name} (seat {p.seat}): stack={p.stack:.0f} bet={p.bet:.0f} "
                      f"pos={p.position or '?'} all_in={p.is_all_in}")
 
+    # Stats do torneio (lidos da barra de stats da mesa)
+    if table.players_remaining is not None:
+        lines.append(f"   Players restantes: {table.players_remaining}")
+    else:
+        lines.append(f"   Players restantes: (nao visivel — clicar em Stats)")
+    if hasattr(table, '_biggest_stack') and table._biggest_stack:
+        lines.append(f"   Biggest stack   : {table._biggest_stack:.0f}")
+
     # ---- 2. Classificacao da fase ----
     lines.append("")
     lines.append("2. CLASSIFICACAO DA FASE")
