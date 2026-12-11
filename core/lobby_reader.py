@@ -163,6 +163,9 @@ def _ocr_with_tesseract(image: np.ndarray) -> str:
     OCR com pytesseract (fallback quando nao temos ROIs calibrados para o lobby).
     Retorna o texto reconhecido, em qualquer idioma.
     """
+    # Convert image to RGB before OCR (common issue with BGR)
+    image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+    
     try:
         import pytesseract
     except ImportError:

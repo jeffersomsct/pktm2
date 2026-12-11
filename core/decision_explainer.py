@@ -73,8 +73,6 @@ def explain_decision(engine: DecisionEngine, table: TableView,
         lines.append(f"   Players restantes: {table.players_remaining}")
     else:
         lines.append(f"   Players restantes: (nao visivel — clicar em Stats)")
-    if hasattr(table, '_biggest_stack') and table._biggest_stack:
-        lines.append(f"   Biggest stack   : {table._biggest_stack:.0f}")
 
     # ---- 2. Classificacao da fase ----
     lines.append("")

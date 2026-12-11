@@ -1,19 +1,12 @@
 """
 core/stats_reader.py
 Le os stats do torneio que aparecem na propria tela da mesa (apos clicar em Stats):
-  - Biggest stack: ROI (92, 511, 80, 11) — valor numerico
-  - Players restantes: ROI (15, 527, 160, 11) — valor numerico
+  - Biggest stack: ROI (92, 511, 80, 14)
+  - Players restantes: ROI (110, 527, 50, 14)
 
 Os templates sao da pasta imgs/models/swc/v3/chat (numeros 0-9, virgula).
 
-Estes stats aparecem na parte inferior da tela da mesa (barra de chat/stats/notes).
-Apos o usuario clicar em "Stats", a janela mostra:
-  - Biggest Stack: <valor>   em x=92, y=511..522
-  - Players: <valor>         em x=15, y=527..538
-
-Quando o stats nao estiver visivel (chat ou notes ativos), os ROIs terao lixo.
-
-Calibrado na fixture table_example---.png: biggest_stack=5966, players=36.
+Calibrado na fixture table_example.png (com stats visivel): biggest_stack=5966, players=36.
 """
 from __future__ import annotations
 
@@ -26,35 +19,25 @@ from config.detectors import Glyphs
 from poker_table_recognizer import TableRecognizer
 
 
-BIGGEST_STACK_ROI = ((92, 511, 80, 11),)
-PLAYERS_REMAINING_ROI = ((15, 527, 160, 11),)
+BIGGEST_STACK_ROI = ((92, 511, 80, 14),)
+PLAYERS_REMAINING_ROI = ((110, 527, 50, 14),)
 
-# Threshold calibrado: 0.65 separa bem os digitos reais (score 0.998) de falsos
-# positivos. Com 0.50, muitos ruidos casam; com 0.80, o '0' nao casa (score 0.65).
+# Threshold calibrado: 0.65 separa os digitos reais (score 0.998) de falsos.
 STATS_THRESHOLD = 0.65
 
 
 def _extract_number(text: str) -> Optional[float]:
-    """
-    Extrai o primeiro numero valido de um texto reconhecido por template matching.
-    Remove virgulas a esquerda, pontos isolados, e fica so com os digitos.
-    """
+    """Extrai o primeiro numero valido de um texto reconhecido por template matching."""
     if not text:
         return None
-    # Remover virgulas e pontos isolados no inicio (falsos positivos de template)
     cleaned = text.lstrip(',.')
-    # Se ainda tem virgula/ponto no inicio, remover mais
     while cleaned and cleaned[0] in ',.':
         cleaned = cleaned[1:]
-    # Pegar so os digitos (e virgula/ponto no meio se houver)
     match = re.search(r'[\d,.]+', cleaned)
     if not match:
         return None
     num_str = match.group()
-    # Remover virgulas de milhar
     num_str = num_str.replace(',', '')
-    # Remover pontos de milhar (mas manter decimal se houver)
-    # Se tem ponto seguido de 3 digitos, e milhar; se seguido de 1-2, e decimal
     parts = num_str.split('.')
     if len(parts) > 1 and all(len(p) == 3 for p in parts[1:]):
         num_str = ''.join(parts)

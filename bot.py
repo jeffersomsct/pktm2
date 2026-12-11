@@ -78,7 +78,7 @@ def decidir_e_imprimir(room: PokerRoom, engine: DecisionEngine, table, titulo: s
         return
 
     # Constroi o TableView para o motor, passando players_remaining e prize_payouts
-    # se o PokerRoom leu da barra de stats.
+    # lidos da barra de stats pelo PokerRoom.
     view = build_table_view(
         table,
         hero_cards=hero_cards,

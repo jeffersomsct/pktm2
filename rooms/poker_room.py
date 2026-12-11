@@ -36,7 +36,6 @@ class PokerRoom:
         self._tracker: Optional[StreetActionTracker] = None
         self._current_hand_id: str = ""
         # Stats do torneio lidos da barra de stats (biggest_stack, players_remaining).
-        # None quando o stats nao esta visivel (chat ou notes ativos).
         self.biggest_stack: Optional[float] = None
         self.players_remaining: Optional[int] = None
 
@@ -64,8 +63,6 @@ class PokerRoom:
         self._last_table_info = self._populate_hero_info(table, to_act_override=to_act_override)
 
         # Ler stats do torneio (biggest_stack, players_remaining) da barra de stats.
-        # Aparecem apos clicar em "Stats" na barra inferior da mesa. Se o stats nao
-        # estiver visivel (chat ou notes ativos), os valores ficam None.
         if snapshot is not None:
             try:
                 stats = read_tournament_stats(self.analyzer.table_recognizer, snapshot)
