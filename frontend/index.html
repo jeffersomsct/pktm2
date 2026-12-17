@@ -1,0 +1,551 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Poker Agent | Mesa e simulador</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0c1110;
+      --panel: #151d1a;
+      --panel-raised: #1b2622;
+      --line: #2b3b34;
+      --muted: #9bab9f;
+      --text: #eef4ef;
+      --green: #63d69a;
+      --gold: #f0c66b;
+      --red: #f28c85;
+      --felt: #14583e;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: radial-gradient(ellipse at top, #17231d, var(--bg) 60%); color: var(--text); }
+    button, input, textarea { font: inherit; }
+    button { cursor: pointer; }
+    .shell { max-width: 1540px; margin: auto; padding: 26px clamp(14px, 3vw, 42px) 48px; }
+    header { display: flex; justify-content: space-between; gap: 20px; align-items: center; margin-bottom: 22px; }
+    .brand { display: flex; gap: 13px; align-items: center; }
+    .brand-mark { width: 44px; height: 44px; display: grid; place-items: center; color: #0c1711; background: var(--green); border-radius: 14px; font-size: 22px; font-weight: 900; }
+    h1 { margin: 0; font-size: clamp(20px, 3vw, 28px); letter-spacing: -.04em; }
+    .subtitle { color: var(--muted); font-size: 13px; margin-top: 4px; }
+    .header-actions { display: flex; gap: 10px; align-items: center; }
+    .button { border: 1px solid var(--line); padding: 10px 14px; background: var(--panel-raised); color: var(--text); border-radius: 10px; font-weight: 650; }
+    .button:hover { border-color: #628470; }
+    .button.primary { border-color: #65cf98; background: var(--green); color: #08150e; }
+    .button:disabled { opacity: .6; cursor: wait; }
+    .notice { color: #b6c4ba; border: 1px solid #35443c; border-radius: 11px; background: #121a16; padding: 11px 14px; font-size: 12px; margin-bottom: 18px; }
+    .notice strong { color: var(--gold); }
+    .top-grid { display: grid; grid-template-columns: minmax(0, 1.48fr) minmax(320px, .92fr); gap: 18px; align-items: stretch; }
+    .panel { border: 1px solid var(--line); border-radius: 16px; background: rgba(21, 29, 26, .95); box-shadow: 0 18px 50px #0002; }
+    .panel-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 17px 19px 0; }
+    .panel-title h2 { margin: 0; font-size: 15px; letter-spacing: -.01em; }
+    .eyebrow { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .12em; }
+    .table-panel { min-height: 500px; padding-bottom: 15px; overflow: hidden; }
+    .table-wrap { min-height: 442px; position: relative; margin: 10px 15px 0; overflow: hidden; }
+    .felt { position: absolute; width: 77%; height: 66%; left: 11.5%; top: 17%; border-radius: 50%; border: 9px solid #734d32; outline: 1px solid #b78a54; background: radial-gradient(ellipse at center, #24744d 0%, var(--felt) 69%, #104932 100%); box-shadow: inset 0 0 0 2px #c2965d55, 0 12px 35px #0008; }
+    .felt::after { content: ""; position: absolute; inset: 12px; border: 1px solid #d5bd764c; border-radius: 50%; }
+    .table-meta { position: absolute; top: 34%; left: 50%; transform: translate(-50%, -50%); text-align: center; color: #dff3df; z-index: 1; }
+    .table-meta strong { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .15em; color: #b8d7bf; }
+    .pot-number { font-size: clamp(19px, 2.4vw, 28px); font-weight: 800; margin-top: 4px; }
+    .board-cards, .hole-cards { display: flex; justify-content: center; gap: 4px; margin-top: 8px; min-height: 43px; }
+    .card { background: #f8f6ee; color: #1c2320; display: inline-grid; place-items: center; border-radius: 5px; width: 29px; height: 41px; font-size: 12px; font-weight: 800; box-shadow: 0 2px 6px #0005; }
+    .card.red { color: #c34644; }
+    .card.back { background: repeating-linear-gradient(45deg, #324f83 0 4px, #d9e3ed 4px 5px); border: 2px solid #f3f5ec; }
+    .seat { position: absolute; width: 132px; min-height: 77px; padding: 8px 9px; border: 1px solid #b8d0bc70; background: #121b17ed; border-radius: 12px; box-shadow: 0 5px 15px #0006; transform: translate(-50%, -50%); z-index: 2; text-align: center; }
+    .seat.hero-seat { border-color: var(--gold); box-shadow: 0 0 0 1px #f0c66b55, 0 5px 18px #0007; }
+    .seat.folded { opacity: .55; }
+    .seat-name { font-size: 11px; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .seat-info { display: flex; justify-content: center; gap: 8px; color: #cad7cc; font-size: 10px; margin-top: 3px; }
+    .seat-badges { color: var(--gold); font-size: 9px; font-weight: 800; margin-top: 2px; min-height: 11px; }
+    .seat .hole-cards { min-height: 26px; margin-top: 4px; }
+    .seat .card { width: 18px; height: 25px; border-radius: 3px; font-size: 9px; }
+    .seat-position { color: #a6c8ae; font-size: 9px; }
+    .source-row { padding: 0 19px; color: var(--muted); font-size: 11px; display: flex; justify-content: space-between; }
+    .decision-panel { padding-bottom: 18px; }
+    .decision-hero { margin: 16px 18px; padding: 18px; border: 1px solid #38684d; border-radius: 14px; background: linear-gradient(120deg, #163b29, #17251d); }
+    .decision-kicker { color: #acccb3; font-size: 11px; letter-spacing: .11em; text-transform: uppercase; }
+    .decision-action { display: flex; align-items: baseline; gap: 10px; margin-top: 4px; }
+    .decision-action strong { color: var(--green); font-size: 31px; letter-spacing: -.04em; }
+    .decision-action span { color: #d5e5d7; font-size: 17px; font-weight: 700; }
+    .decision-reason { margin: 9px 0 0; color: #d5e1d7; font-size: 13px; line-height: 1.5; }
+    .metric-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 0 18px 16px; }
+    .metric { padding: 10px 11px; border: 1px solid var(--line); border-radius: 10px; background: #111815; }
+    .metric span { display: block; font-size: 10px; color: var(--muted); }
+    .metric strong { display: block; margin-top: 4px; font-size: 14px; }
+    .section-label { margin: 17px 18px 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); }
+    .options { display: grid; gap: 7px; padding: 0 18px; }
+    .option { display: grid; grid-template-columns: 76px 55px 66px 1fr; gap: 8px; align-items: baseline; padding: 9px 10px; border: 1px solid #2a3932; border-radius: 9px; font-size: 11px; }
+    .option.selected { border-color: #54aa79; background: #193124; }
+    .option b { color: var(--green); }
+    .option .ev { font-variant-numeric: tabular-nums; text-align: right; }
+    .option small { color: #b4c1b6; line-height: 1.4; }
+    .missing { margin: 0 18px; padding: 10px 12px; border-radius: 9px; background: #302719; border: 1px solid #59472c; color: #f2d89e; font-size: 11px; }
+    .missing.complete { background: #14281d; border-color: #31593d; color: #a6dbb2; }
+    .main-grid { display: grid; grid-template-columns: minmax(0, 1.06fr) minmax(0, .94fr); gap: 18px; margin-top: 18px; align-items: start; }
+    .editor { padding-bottom: 18px; }
+    .editor-intro { padding: 8px 19px 0; font-size: 11px; line-height: 1.55; color: var(--muted); }
+    .form-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; padding: 15px 19px 0; }
+    .form-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    label { display: grid; gap: 5px; color: #bbc8be; font-size: 10px; font-weight: 650; }
+    input, textarea { width: 100%; padding: 9px 10px; border: 1px solid #304038; border-radius: 8px; background: #0f1512; color: var(--text); outline: none; font-size: 12px; }
+    input:focus, textarea:focus { border-color: #69ca92; box-shadow: 0 0 0 2px #69ca9220; }
+    input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--green); }
+    .check-label { display: flex; align-items: center; gap: 7px; min-height: 35px; }
+    .subheading { padding: 17px 19px 0; display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 750; }
+    .player-list { display: grid; gap: 8px; padding: 11px 19px 0; }
+    .player-row { display: grid; grid-template-columns: 34px minmax(90px, 1.2fr) minmax(75px, .8fr) minmax(70px, .7fr) 66px 66px 28px; gap: 7px; align-items: end; padding: 9px; background: #111815; border: 1px solid #2a3932; border-radius: 10px; }
+    .seat-label { align-self: center; color: var(--gold); font-weight: 800; font-size: 11px; text-align: center; }
+    .player-row label { font-size: 9px; }
+    .player-row input { padding: 7px; font-size: 11px; }
+    .remove-button { border: 0; color: var(--red); background: transparent; padding: 7px 3px; font-size: 18px; }
+    .empty-seats { padding: 10px 19px 0; display: flex; flex-wrap: wrap; gap: 6px; }
+    .empty-seat { border: 1px dashed #465a4e; border-radius: 8px; color: #b4c6b8; padding: 7px 9px; background: transparent; font-size: 10px; }
+    .empty-seat:hover { color: var(--green); border-color: var(--green); }
+    .action-checks { display: flex; flex-wrap: wrap; gap: 6px 12px; padding: 12px 19px 0; }
+    .action-checks label { display: flex; align-items: center; gap: 5px; }
+    textarea { min-height: 84px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10px; }
+    .actions-json { padding: 10px 19px 0; }
+    .editor-footer { padding: 16px 19px 0; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .error { color: var(--red); padding: 0 19px; font-size: 12px; min-height: 16px; }
+    .audit-panel { padding-bottom: 16px; }
+    details { margin: 13px 18px 0; border-top: 1px solid var(--line); padding-top: 12px; }
+    summary { cursor: pointer; color: #c1d3c5; font-size: 11px; font-weight: 700; }
+    pre { max-height: 460px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: #bdc9bf; font-size: 10px; line-height: 1.55; }
+    .raw-json { margin: 12px 18px 0; }
+    .raw-json pre { padding: 12px; background: #0f1512; border: 1px solid var(--line); border-radius: 9px; }
+    .sample { padding: 12px 18px 0; }
+    .sample img { display: block; width: min(100%, 827px); margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; }
+    .loading { color: var(--gold); }
+    @media (max-width: 1000px) {
+      .top-grid, .main-grid { grid-template-columns: 1fr; }
+      .table-panel { min-height: 450px; }
+      .table-wrap { min-height: 390px; }
+    }
+    @media (max-width: 620px) {
+      header { align-items: flex-start; }
+      .header-actions { flex-direction: column; align-items: stretch; }
+      .button { padding: 8px 10px; font-size: 11px; }
+      .table-wrap { min-height: 330px; margin-inline: 5px; }
+      .felt { width: 88%; left: 6%; height: 60%; top: 20%; border-width: 6px; }
+      .seat { width: 92px; min-height: 63px; padding: 6px 5px; }
+      .seat-name { font-size: 9px; }
+      .seat-info { font-size: 8px; gap: 4px; }
+      .seat-position, .seat-badges { font-size: 8px; }
+      .table-meta { top: 37%; }
+      .card { width: 23px; height: 33px; font-size: 10px; }
+      .seat .card { width: 15px; height: 21px; }
+      .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .player-row { grid-template-columns: 25px minmax(80px, 1fr) minmax(70px, .8fr) minmax(65px, .7fr) 52px 52px 20px; gap: 4px; padding: 6px; }
+      .player-row input { padding: 6px 4px; }
+      .option { grid-template-columns: 60px 45px 54px 1fr; gap: 5px; font-size: 10px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <div class="brand">
+        <div class="brand-mark">♠</div>
+        <div>
+          <h1>Poker Agent <span style="color:var(--green)">/ Mesa</span></h1>
+          <div class="subtitle">Leitura organizada, previsao e simulacao do estado da mesa</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="live-toggle" class="button">Conectar mesa ao vivo</button>
+        <button id="reload" class="button">Carregar exemplo</button>
+        <button id="simulate-top" class="button primary">Simular alteracoes</button>
+      </div>
+    </header>
+
+    <div class="notice"><strong>Fluxo compartilhado com bot.py:</strong> a leitura ao vivo usa o mesmo PokerRoom, montagem de estado e pipeline de decisao do bot. O painel apenas exibe sugestoes; nenhuma acao e enviada para a sala. Cartas dos adversarios nao sao lidas; o motor estima ranges.</div>
+
+    <section class="top-grid">
+      <article class="panel table-panel">
+        <div class="panel-title">
+          <div><h2>Mesa reconstruida</h2><div class="eyebrow" id="hand-label">Carregando leitura...</div></div>
+          <div class="eyebrow" id="street-label"></div>
+        </div>
+        <div class="table-wrap" id="table">
+          <div class="felt"></div>
+          <div class="table-meta">
+            <strong>Pot atual</strong><div class="pot-number" id="table-pot">-</div>
+            <div class="board-cards" id="board-cards"></div>
+          </div>
+        </div>
+        <div class="source-row"><span id="table-blinds">Blinds: -</span><span id="dealer-label">Dealer: -</span></div>
+      </article>
+
+      <article class="panel decision-panel">
+        <div class="panel-title"><div><h2>Prognostico do agente</h2><div class="eyebrow" id="decision-status">Aguardando leitura</div></div></div>
+        <div class="decision-hero">
+          <div class="decision-kicker">Jogada recomendada</div>
+          <div class="decision-action"><strong id="decision-action">—</strong><span id="decision-amount"></span></div>
+          <p class="decision-reason" id="decision-reason">Carregando dados da leitura...</p>
+        </div>
+        <div class="metric-row">
+          <div class="metric"><span>Confianca</span><strong id="confidence">—</strong></div>
+          <div class="metric"><span>Fase</span><strong id="phase">—</strong></div>
+          <div class="metric"><span>Stack efetivo</span><strong id="depth">—</strong></div>
+          <div class="metric"><span>Adversarios ativos</span><strong id="opponents">—</strong></div>
+        </div>
+        <div class="section-label">Alternativas e valor esperado</div>
+        <div class="options" id="options"></div>
+        <div class="section-label">Completude da entrada do agente</div>
+        <div class="missing" id="missing">Carregando...</div>
+        <details>
+          <summary>O que ainda nao e observado diretamente</summary>
+          <div class="editor-intro">O OCR captura cartas comunitarias e do heroi, pot, apostas, stacks, dealer e blinds. A ordem completa das acoes depende de capturas ao longo da mao; jogadores restantes e premios dependem do lobby. Cartas privadas dos oponentes sao desconhecidas e o motor usa uma estimativa de range. O motor atual nao modela o pot secundario; quando ele aparece, isso e sinalizado e reduz a confianca em vez de somar os pots sem criterio de elegibilidade.</div>
+        </details>
+      </article>
+    </section>
+
+    <section class="main-grid">
+      <article class="panel editor">
+        <div class="panel-title"><div><h2>Editar estado e simular</h2><div class="eyebrow">Mude as entradas para consultar uma nova previsao</div></div></div>
+        <div class="editor-intro">Edite pot, apostas, stacks, jogadores, cartas e contexto do torneio. O proximo calculo usa exatamente o estado mostrado abaixo.</div>
+        <div class="subheading">Mesa e torneio</div>
+        <div class="form-grid">
+          <label>Pot principal<input id="pot" type="number" min="0" step="1"></label>
+          <label>Pot secundario<input id="small-pot" type="number" min="0" step="1"></label>
+          <label>Small blind<input id="sb" type="number" min="0" step="1"></label>
+          <label>Big blind<input id="bb" type="number" min="0" step="1"></label>
+          <label>Ante<input id="ante" type="number" min="0" step="1"></label>
+          <label>Dealer (assento)<input id="dealer" type="number" min="-1" max="8" step="1"></label>
+          <label>Jogadores restantes<input id="remaining" type="number" min="1" step="1" placeholder="Nao informado"></label>
+          <label>Premios por colocacao<input id="payouts" type="text" placeholder="100, 50, 25"></label>
+        </div>
+        <div class="subheading">Cartas e acao do heroi</div>
+        <div class="form-grid two">
+          <label>Cartas do heroi (ex.: AS KH)<input id="hole" type="text" spellcheck="false"></label>
+          <label>Board (ex.: 7S TC 7C)<input id="board" type="text" spellcheck="false"></label>
+          <label>Valor para pagar (ajuste com as apostas)<input id="call" type="number" min="0" step="1"></label>
+          <label>Aumento minimo / maximo<input id="raise-limits" type="text" placeholder="minimo, maximo"></label>
+        </div>
+        <div class="form-grid two">
+          <label class="check-label"><input id="to-act" type="checkbox"> E a vez do heroi</label>
+          <label class="check-label"><input id="actions-known" type="checkbox"> Historico da street esta completo</label>
+        </div>
+        <div class="subheading">Acoes disponiveis</div>
+        <div class="action-checks" id="available-actions"></div>
+
+        <div class="subheading"><span>Jogadores e apostas</span><span class="eyebrow">Heroi no assento 0</span></div>
+        <div class="player-list" id="players"></div>
+        <div class="empty-seats" id="empty-seats"></div>
+
+        <div class="subheading">Historico de acoes da street (JSON)</div>
+        <div class="actions-json"><label>Lista de acoes conhecidas<textarea id="history" spellcheck="false"></textarea></label></div>
+        <div class="error" id="error" role="alert"></div>
+        <div class="editor-footer">
+          <span class="eyebrow">A decisao e recalculada no motor Python real</span>
+          <button id="simulate" class="button primary">Recalcular jogada</button>
+        </div>
+      </article>
+
+      <article class="panel audit-panel">
+        <div class="panel-title"><div><h2>Detalhes da leitura e decisao</h2><div class="eyebrow">Trilha de auditoria produzida pelo motor</div></div></div>
+        <details open>
+          <summary>Relatorio da decisao</summary>
+          <pre id="audit">Aguardando leitura...</pre>
+        </details>
+        <details>
+          <summary>Imagem original reconhecida</summary>
+          <div class="sample"><div class="eyebrow">Imagem usada para preencher os valores iniciais</div><img src="/sample.png" alt="Imagem original da mesa reconhecida pelo agente"></div>
+        </details>
+        <details>
+          <summary>Estado normalizado enviado ao agente (JSON)</summary>
+          <div class="raw-json"><pre id="raw-state">{}</pre></div>
+        </details>
+        <details>
+          <summary>Resposta estruturada do agente (JSON)</summary>
+          <div class="raw-json"><pre id="raw-decision">{}</pre></div>
+        </details>
+      </article>
+    </section>
+  </main>
+  <script>
+    const ACTIONS = ["FOLD", "CHECK", "CALL", "BET", "RAISE", "ALL_IN"];
+    const SEAT_POSITIONS = [
+      [50, 84], [75, 76], [88, 57], [83, 27], [66, 12],
+      [34, 12], [17, 27], [12, 57], [25, 76]
+    ];
+    let responseData = null;
+    let currentState = null;
+    let liveTimer = null;
+    let liveRequestPending = false;
+
+    const $ = (id) => document.getElementById(id);
+    const number = (id) => Number($(id).value || 0);
+    const parseCodes = (value) => value.trim().toUpperCase().split(/[\s,]+/).filter(Boolean);
+    const fmt = (value) => Number(value || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+    const cardSuit = (code) => code.slice(-1);
+    const isRed = (code) => ["H", "D"].includes(cardSuit(code));
+    const suitSymbol = (code) => ({S:"♠", H:"♥", D:"♦", C:"♣"})[cardSuit(code)] || "";
+
+    function setInput(state) {
+      currentState = structuredClone(state);
+      $("pot").value = state.pot;
+      $("small-pot").value = state.small_pot || 0;
+      $("sb").value = state.sb;
+      $("bb").value = state.bb;
+      $("ante").value = state.ante;
+      $("dealer").value = state.dealer_seat;
+      $("remaining").value = state.players_remaining ?? "";
+      $("payouts").value = (state.prize_payouts || []).join(", ");
+      $("hole").value = (state.hero.hole_cards || []).join(" ");
+      $("board").value = (state.board || []).join(" ");
+      $("call").value = state.hero.call_amount;
+      $("raise-limits").value = `${state.hero.min_raise || 0}, ${state.hero.max_raise || 0}`;
+      $("to-act").checked = Boolean(state.hero.to_act);
+      $("actions-known").checked = Boolean(state.actions_known);
+      $("history").value = JSON.stringify(state.actions || [], null, 2);
+      renderActionChecks(state.hero.available_actions || []);
+      renderPlayerEditors(state.players || []);
+      renderTable(state);
+    }
+
+    function renderActionChecks(selected) {
+      $("available-actions").innerHTML = ACTIONS.map((action) =>
+        `<label><input type="checkbox" value="${action}" ${selected.includes(action) ? "checked" : ""}>${action}</label>`
+      ).join("");
+    }
+
+    function renderPlayerEditors(players) {
+      const bySeat = new Map(players.map((player) => [player.seat, player]));
+      $("players").innerHTML = [...bySeat.values()].sort((a,b) => a.seat-b.seat).map((player) => `
+        <div class="player-row" data-seat="${player.seat}">
+          <div class="seat-label">#${player.seat}</div>
+          <label>Nome<input data-field="name" value="${escapeHtml(player.name || "")}" maxlength="40"></label>
+          <label>Stack<input data-field="stack" type="number" min="0" step="1" value="${player.stack}"></label>
+          <label>Aposta<input data-field="bet" type="number" min="0" step="1" value="${player.bet}"></label>
+          <label class="check-label"><input data-field="active" type="checkbox" ${player.active ? "checked" : ""}>Na mao</label>
+          <label class="check-label"><input data-field="all_in" type="checkbox" ${player.all_in ? "checked" : ""}>All-in</label>
+          ${player.seat === currentState.hero.seat ? '<span class="seat-label">HERO</span>' : `<button class="remove-button" type="button" aria-label="Remover jogador do assento ${player.seat}" title="Remover jogador" data-remove="${player.seat}">×</button>`}
+        </div>`).join("");
+      const empty = Array.from({length: 9}, (_, seat) => seat).filter((seat) => !bySeat.has(seat));
+      $("empty-seats").innerHTML = empty.map((seat) => `<button class="empty-seat" type="button" data-add="${seat}">+ Adicionar no assento ${seat}</button>`).join("");
+      $("players").querySelectorAll("[data-remove]").forEach((button) => button.addEventListener("click", () => {
+        currentState.players = currentState.players.filter((p) => p.seat !== Number(button.dataset.remove));
+        renderPlayerEditors(currentState.players);
+        renderTable(currentState);
+      }));
+      $("empty-seats").querySelectorAll("[data-add]").forEach((button) => button.addEventListener("click", () => {
+        const seat = Number(button.dataset.add);
+        currentState.players.push({name:`Jogador ${seat}`, seat, stack:1000, bet:0, position:null, active:true, all_in:false, is_hero:false});
+        renderPlayerEditors(currentState.players);
+        renderTable(currentState);
+      }));
+    }
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, (char) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
+    }
+
+    function cardHtml(code, back = false) {
+      if (back) return '<span class="card back" aria-label="Cartas fechadas"></span>';
+      return `<span class="card ${isRed(code) ? "red" : ""}">${escapeHtml(code.slice(0,1))}${suitSymbol(code)}</span>`;
+    }
+
+    function renderTable(state) {
+      if (!state) return;
+      $("hand-label").textContent = state.hand_id ? `Mao ${state.hand_id}` : "Mao simulada";
+      $("street-label").textContent = state.street || "";
+      $("table-pot").textContent = fmt(state.pot);
+      $("table-blinds").textContent = `SB ${fmt(state.sb)} · BB ${fmt(state.bb)} · Ante ${fmt(state.ante)}`;
+      $("dealer-label").textContent = state.dealer_seat >= 0 ? `Dealer: assento ${state.dealer_seat}` : "Dealer nao lido";
+      $("board-cards").innerHTML = (state.board || []).map((code) => cardHtml(code)).join("") || '<span class="eyebrow" style="align-self:center">Pre-flop</span>';
+      $("table").querySelectorAll(".seat").forEach((node) => node.remove());
+      const bySeat = new Map((state.players || []).map((player) => [player.seat, player]));
+      for (let seat = 0; seat < 9; seat++) {
+        const player = bySeat.get(seat);
+        const [left, top] = SEAT_POSITIONS[seat];
+        const node = document.createElement("div");
+        node.className = `seat ${player?.is_hero ? "hero-seat" : ""} ${player && !player.active ? "folded" : ""}`;
+        node.style.left = `${left}%`;
+        node.style.top = `${top}%`;
+        if (!player) {
+          node.innerHTML = `<div class="seat-name" style="color:#728278">Assento ${seat} vazio</div>`;
+        } else {
+          const heroCards = player.is_hero ? state.hero.hole_cards : [];
+          const cards = heroCards.length ? heroCards.map((code) => cardHtml(code)).join("") : (player.active ? cardHtml("", true) + cardHtml("", true) : "");
+          node.innerHTML = `
+            <div class="seat-name">${escapeHtml(player.name || `Jogador ${seat}`)}</div>
+            <div class="seat-info"><span>${fmt(player.stack)} fichas</span><span>Bet ${fmt(player.bet)}</span></div>
+            <div class="seat-badges">${player.is_hero ? "HERO" : ""}${seat === state.dealer_seat ? " · DEALER" : ""}${player.all_in ? " · ALL-IN" : ""}${!player.active ? " · FOLD" : ""}</div>
+            <div class="seat-position">${escapeHtml(player.position || "")}</div>
+            <div class="hole-cards">${cards}</div>`;
+        }
+        $("table").appendChild(node);
+      }
+    }
+
+    function collectState() {
+      const players = [...$("players").querySelectorAll(".player-row")].map((row) => ({
+        seat: Number(row.dataset.seat),
+        name: row.querySelector('[data-field="name"]').value.trim(),
+        stack: Number(row.querySelector('[data-field="stack"]').value || 0),
+        bet: Number(row.querySelector('[data-field="bet"]').value || 0),
+        active: row.querySelector('[data-field="active"]').checked,
+        all_in: row.querySelector('[data-field="all_in"]').checked,
+      }));
+      const limits = $("raise-limits").value.split(/[,\s/]+/).filter(Boolean).map(Number);
+      if (limits.some((value) => !Number.isFinite(value))) throw new Error("Informe aumento minimo e maximo como numeros.");
+      const payoutsText = $("payouts").value.trim();
+      const payouts = payoutsText ? payoutsText.split(/[,\s;]+/).filter(Boolean).map(Number) : null;
+      if (payouts && payouts.some((value) => !Number.isFinite(value) || value < 0)) throw new Error("A estrutura de premios deve conter somente numeros positivos.");
+      let actions;
+      try { actions = JSON.parse($("history").value || "[]"); }
+      catch (_) { throw new Error("O historico precisa ser um JSON valido (lista de acoes)."); }
+      const seatZero = players.find((player) => player.seat === currentState.hero.seat);
+      if (!seatZero) throw new Error("O heroi nao pode ser removido da mesa.");
+      return {
+        hand_id: currentState.hand_id,
+        pot: number("pot"),
+        small_pot: number("small-pot"),
+        sb: number("sb"),
+        bb: number("bb"),
+        ante: number("ante"),
+        dealer_seat: Number($("dealer").value),
+        players_remaining: $("remaining").value ? Number($("remaining").value) : null,
+        prize_payouts: payouts,
+        board: parseCodes($("board").value),
+        players,
+        actions_known: $("actions-known").checked,
+        actions,
+        hero: {
+          seat: currentState.hero.seat,
+          hole_cards: parseCodes($("hole").value),
+          to_act: $("to-act").checked,
+          call_amount: number("call"),
+          min_raise: limits[0] || 0,
+          max_raise: limits[1] || 0,
+          available_actions: [...$("available-actions").querySelectorAll("input:checked")].map((input) => input.value),
+        },
+      };
+    }
+
+    function renderResult(data) {
+      responseData = data;
+      currentState = structuredClone(data.state);
+      const decision = data.decision;
+      $("decision-status").textContent = data.source === "simulacao" ? "Resultado da simulacao" : data.source;
+      $("decision-action").textContent = decision ? decision.action : "AGUARDANDO";
+      $("decision-amount").textContent = decision && decision.amount ? `${fmt(decision.amount)} fichas` : "";
+      $("decision-reason").textContent = decision ? decision.rationale : (data.audit || "O bot aguarda a vez do heroi.");
+      $("confidence").textContent = decision ? `${Math.round(decision.confidence * 100)}%` : "—";
+      $("phase").textContent = decision ? decision.phase || "—" : "—";
+      $("depth").textContent = decision ? `${fmt(decision.depth_bb)} BB` : "—";
+      $("opponents").textContent = data.state.active_opponents;
+      $("options").innerHTML = (decision?.options || []).map((option) => `
+        <div class="option ${option.action === decision.action ? "selected" : ""}">
+          <b>${escapeHtml(option.action)}</b><span>${fmt(option.amount)}</span>
+          <span class="ev">${Number(option.ev_bb).toFixed(2)} BB</span>
+          <small>${escapeHtml(option.rationale)}</small>
+        </div>`).join("") || '<div class="editor-intro">Ainda nao ha alternativas: confira se as cartas do heroi estao informadas.</div>';
+      const missing = decision?.missing || data.state.missing || [];
+      $("missing").className = `missing ${missing.length ? "" : "complete"}`;
+      $("missing").textContent = missing.length ? `Campos ausentes: ${missing.join(" · ")}` : "Entrada sem campos ausentes para esta decisao.";
+      $("audit").textContent = data.audit || "Relatorio indisponivel.";
+      $("raw-state").textContent = JSON.stringify(data.state, null, 2);
+      $("raw-decision").textContent = JSON.stringify(decision, null, 2);
+      if (data.image_url) {
+        const image = document.querySelector(".sample img");
+        image.src = data.image_url + "?t=" + Date.now();
+      }
+      $("error").textContent = "";
+      setInput(data.state);
+    }
+
+    async function loadSample() {
+      stopLive();
+      $("decision-status").textContent = "Reconhecendo imagem de exemplo...";
+      $("decision-reason").textContent = "Carregando leitura...";
+      try {
+        const response = await fetch("/api/state");
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Falha ao carregar leitura.");
+        renderResult(data);
+      } catch (error) {
+        $("decision-status").textContent = "Falha ao carregar";
+        $("decision-reason").textContent = error.message;
+        $("error").textContent = error.message;
+      }
+    }
+
+    function stopLive() {
+      if (liveTimer !== null) {
+        clearInterval(liveTimer);
+        liveTimer = null;
+      }
+      $("live-toggle").textContent = "Conectar mesa ao vivo";
+    }
+
+    function pauseLiveForEditing() {
+      if (liveTimer !== null) {
+        stopLive();
+        $("decision-status").textContent = "Captura ao vivo pausada para edicao";
+      }
+    }
+
+    async function readLive() {
+      if (liveRequestPending) return;
+      liveRequestPending = true;
+      try {
+        const response = await fetch("/api/live");
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Falha na leitura ao vivo.");
+        renderResult(data);
+      } catch (error) {
+        $("error").textContent = error.message;
+      } finally {
+        liveRequestPending = false;
+      }
+    }
+
+    async function toggleLive() {
+      if (liveTimer !== null) {
+        stopLive();
+        return;
+      }
+      $("live-toggle").textContent = "Desconectar mesa";
+      await readLive();
+      liveTimer = setInterval(readLive, 2000);
+    }
+
+    async function simulate() {
+      stopLive();
+      $("error").textContent = "";
+      const buttons = [$("simulate"), $("simulate-top")];
+      buttons.forEach((button) => { button.disabled = true; button.textContent = "Calculando..."; });
+      try {
+        const state = collectState();
+        renderTable({...currentState, ...state, street: ["Pre-Flop","Flop","Turn","River"][[0,3,4,5].indexOf(state.board.length)]});
+        const response = await fetch("/api/simulate", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify(state),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Falha ao simular o estado.");
+        renderResult(data);
+      } catch (error) {
+        $("error").textContent = error.message;
+      } finally {
+        $("simulate").disabled = false;
+        $("simulate").textContent = "Recalcular jogada";
+        $("simulate-top").disabled = false;
+        $("simulate-top").textContent = "Simular alteracoes";
+      }
+    }
+
+    $("simulate").addEventListener("click", simulate);
+    $("simulate-top").addEventListener("click", simulate);
+    $("reload").addEventListener("click", loadSample);
+    $("live-toggle").addEventListener("click", toggleLive);
+    document.querySelector(".editor").addEventListener("input", pauseLiveForEditing);
+    document.querySelector(".editor").addEventListener("change", pauseLiveForEditing);
+    loadSample();
+  </script>
+</body>
+</html>

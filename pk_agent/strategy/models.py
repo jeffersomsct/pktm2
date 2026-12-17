@@ -100,7 +100,10 @@ class TableView:
 
     @property
     def active_opponents(self) -> List[PlayerView]:
-        return [p for p in self.opponents if p.is_active and p.stack > 0]
+        return [
+            p for p in self.opponents
+            if p.is_active and (p.stack > 0 or p.is_all_in)
+        ]
 
     @property
     def is_heads_up(self) -> bool:

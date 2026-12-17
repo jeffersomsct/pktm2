@@ -53,6 +53,35 @@ cd <repo>
 python bot.py
 ```
 
+## Dashboard visual e simulador
+
+Inicie o painel local com:
+
+```bash
+python dashboard.py
+```
+
+Abra `http://127.0.0.1:8765` no navegador. O painel carrega a imagem de exemplo da SwC,
+mostra a leitura reconhecida na mesa e apresenta a decisao, as alternativas, EV, confianca
+e campos ausentes. Pot, blinds, cartas, apostas, stacks, jogadores, historico de acoes e
+dados de torneio podem ser editados para recalcular a previsao no motor real. O servidor
+escuta somente em `127.0.0.1`; as simulacoes nao executam jogadas na sala.
+
+Clique em **Conectar mesa ao vivo** para acompanhar a primeira mesa SwC aberta. O painel
+atualiza a captura e o historico a cada 2 segundos e usa o mesmo `PokerRoom`, normalizacao
+e decisao de `process_snapshot` usados por `bot.py`.
+
+Para executar o bot em captura ao vivo no terminal:
+
+```bash
+python bot.py --live
+```
+
+O loop do bot atualiza a captura em cada ciclo; nao reutiliza o frame inicial.
+
+O motor nao infere cartas privadas dos oponentes nem dados do lobby que nao foram lidos.
+Essas limitacoes aparecem no painel e nos campos ausentes da decisao.
+
 ## Saída esperada
 
 ```
